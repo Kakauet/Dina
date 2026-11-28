@@ -270,7 +270,7 @@ def latency() -> None:
     stages = [("Prefill", "Prefill", GREEN), ("Decodificación", "LLM", BLUE), ("Síntesis de voz", "Voz", TERRA),
               ("Silencio inicial", "Silencio", "url(#hatch)")]
     runs = [("Sin optimizar", ("Dina 4.6 1.2B · 8 pasos", "sin prefill ni recorte"), [1682, 161, 780, 469], 3092, "≈"),
-            ("Estilo 2.3", ("Dina 4.6 1.2B · 8 pasos", "streaming desde la 1.ª frase"), [213, 161, 780, 424], 1578, "≈"),
+            ("Dina 2.3", ("Dina 4.6 1.2B · 8 pasos", "streaming desde la 1.ª frase"), [213, 161, 780, 424], 1578, "≈"),
             ("Dina 2.5", ("Dina 4.6 1.2B · 8 pasos", "con prefill y recorte"), [213, 161, 780, 0], 1159, ""),
             ("Dina Lite 2.5", ("Dina 4.6 350M · 4 pasos", "con prefill y recorte"), [36, 45, 321, 0], 398, "")]
     fast = {"Dina 2.5": 841}  # 213 + 161 + 467 ms (4-step cold synthesis from v25-fast)

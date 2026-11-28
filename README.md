@@ -147,7 +147,7 @@ El salto global en RW2 v2.1 es significativo tanto en 1.2B (`87,3 → 92,9 %`, M
 significativa. **Consultas** y **Fuera de alcance** llegan al **100 %**, y las mayores subidas están
 en **Interrupciones** (`69,4 → 86,1 %`), **Errores** (`84,6 → 94,9 %`) y **Ambigüedad** (`82,5 → 92,5 %`).
 
-<p align="center"><img src="docs/img/latencia.svg" width="820" alt="Gráfica en Galaxy S26 Ultra: del fin de la frase al primer sonido, ≈3,09 s sin optimizar, ≈1,58 s en estilo 2.3, 1,16 s en Dina 2.5 (0,84 s con la voz rápida) y 0,40 s en Dina Lite 2.5"></p>
+<p align="center"><img src="docs/img/latencia.svg" width="820" alt="Gráfica en Galaxy S26 Ultra: del fin de la frase al primer sonido, ≈3,09 s sin optimizar, ≈1,58 s en Dina 2.3, 1,16 s en Dina 2.5 (0,84 s con la voz rápida) y 0,40 s en Dina Lite 2.5"></p>
 
 Del fin de la transcripción al primer audio medido en un **Galaxy S26 Ultra** (`.\dev.ps1 phone-latency`,
 builds release en frío y con los tramos comunes normalizados para aislar cada mejora sin desgaste

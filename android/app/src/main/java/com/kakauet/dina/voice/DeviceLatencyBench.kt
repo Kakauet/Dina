@@ -112,7 +112,7 @@ object DeviceLatencyBench {
 
     val CATALOG: Map<String, Preset> = listOf(
         Preset("unopt", "Sin optimizar", warm = false, stream = false, steps = 8, guided = 8, trim = false, firstChunk = false, cache = false),
-        Preset("v23", "Estilo 2.3 (streaming)", warm = true, stream = true, steps = 8, guided = 8, trim = false, firstChunk = false, cache = false),
+        Preset("v23", "Dina 2.3 (streaming)", warm = true, stream = true, steps = 8, guided = 8, trim = false, firstChunk = false, cache = false),
         Preset("v25", "Dina 2.5 (8 pasos)", warm = true, stream = true, steps = 8, guided = 8, trim = true, firstChunk = true, cache = false),
         Preset("v25-fast", "Dina 2.5 Rápida (4 pasos)", warm = true, stream = true, steps = 4, guided = 4, trim = true, firstChunk = true, cache = false),
         Preset("v25-cache", "Dina 2.5 caché", warm = true, stream = true, steps = 8, guided = 8, trim = true, firstChunk = true, cache = true),

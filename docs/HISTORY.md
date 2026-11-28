@@ -481,7 +481,7 @@ junto con el prefill frío sin `warm` (`1.682 ms`) y el silencio inicial (`469` 
 | Configuración | Prefill | Decod. | Síntesis | Silencio | Normalizado (frío) | Medida en bruto | AudioTrack |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Sin optimizar (`warm=0, stream=0, trim=0`) | 1682 ms | 161 ms | 780 ms | 469 ms | **~3.092 ms** | 3.115 ms (frío) | 88 ms |
-| Estilo 2.3 (`stream=1, trim=0`) | 213 ms | 161 ms | 780 ms | 424 ms | **~1.578 ms** | 1.703 ms (47–52 °C) | 72 ms |
+| Dina 2.3 (`stream=1, trim=0`) | 213 ms | 161 ms | 780 ms | 424 ms | **~1.578 ms** | 1.703 ms (47–52 °C) | 72 ms |
 | **Dina 2.5** (Natural · 8 pasos) | 213 ms | 161 ms | 780 ms | 0 ms (−424) | **1.159 ms** | 1.159 ms (frío) / 1.492 (53 °C) | 78 ms |
 | **Dina 2.5** (Rápida · 4 pasos) | 213 ms | 161 ms | 467 ms | 0 ms (−519) | **~841 ms** | 964 ms (frío) / 1.171 (52 °C) | 70–72 ms |
 | **Dina 2.5** (respuesta en caché) | 213 ms | 161 ms | 0 ms | 0 ms | **~374 ms** | 472 ms (52 °C) | 74 ms |
