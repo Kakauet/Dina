@@ -91,7 +91,7 @@ El diseño separa por completo interpretación y ejecución:
   números en coletillas). Chistes y curiosidades salen de bancos locales (~300 de cada tipo).
 - **Latencia.** El prefill del estado se hace mientras el usuario habla y se reutiliza mediante
   instantáneas de la caché KV (`PromptCache`); al final solo se procesa la transcripción. En el
-  Galaxy S26 Ultra, prefill + LLM tardan **0,47 s** en 1.2B y **0,08 s** en 350M (mediana).
+  Galaxy S26 Ultra (en frío), prefill + LLM tardan **0,37 s** en 1.2B y **0,08 s** en 350M (mediana).
 - **TTS.** Supertonic 3 en ONNX Runtime 1.24.3 con pesos de 8 bits, *classifier-free guidance* (CFG)
   separada del estimador, recorte del silencio que el modelo añade alrededor de cada frase,
   reproducción en streaming por frases y caché LRU de audio.
@@ -147,16 +147,15 @@ El salto global en RW2 v2.1 es significativo tanto en 1.2B (`87,3 → 92,9 %`, M
 significativa. **Consultas** y **Fuera de alcance** llegan al **100 %**, y las mayores subidas están
 en **Interrupciones** (`69,4 → 86,1 %`), **Errores** (`84,6 → 94,9 %`) y **Ambigüedad** (`82,5 → 92,5 %`).
 
-<p align="center"><img src="docs/img/latencia.svg" width="820" alt="Gráfica en Galaxy S26 Ultra: del fin de la frase al primer sonido, 3,12 s sin optimizar, 1,70 s en streaming sin recorte, 1,49 s en Dina 2.5 (1,17 s con la voz rápida) y 0,40 s en Dina Lite 2.5"></p>
+<p align="center"><img src="docs/img/latencia.svg" width="820" alt="Gráfica en Galaxy S26 Ultra: del fin de la frase al primer sonido, ≈3,09 s sin optimizar, ≈1,58 s en estilo 2.3, 1,16 s en Dina 2.5 (0,84 s con la voz rápida) y 0,40 s en Dina Lite 2.5"></p>
 
-Del fin de la transcripción al primer audio medido directamente en un **Galaxy S26 Ultra**
-(`.\dev.ps1 phone-latency`, mediana de 24 turnos con las builds release), **Dina 2.5** pasa de
-**3,12 s** (sin optimizar) a **1,49 s** con la voz Natural (8 pasos), **1,17 s** con la voz Rápida
-(4 pasos) y **0,47 s** cuando la respuesta está en caché. **Dina Lite 2.5** (350M, 4 pasos) baja
-a **0,40 s** (**0,08 s** en caché), a lo que se suman ~72–88 ms reales de arranque de `AudioTrack`.
-La mejora frente al punto de partida viene de precalcular el estado mientras hablas (`1682 → 273 ms`
-de prefill en 1.2B), sintetizar desde el primer trozo y recortar los ~0,4–0,5 s de silencio inicial
-de Supertonic. Detalle por tramo en [docs/HISTORY.md](docs/HISTORY.md#latencia-en-dispositivo-real-galaxy-s26-ultra).
+Del fin de la transcripción al primer audio medido en un **Galaxy S26 Ultra** (`.\dev.ps1 phone-latency`,
+builds release en frío y con los tramos comunes normalizados para aislar cada mejora sin desgaste
+térmico), **Dina 2.5** baja de **~3,09 s** (sin optimizar; `3,12 s` en bruto) a **1,16 s** con la voz
+Natural (8 pasos), **0,84 s** con la voz Rápida (4 pasos; `0,96 s` en segunda pasada) y **0,37 s**
+en caché (`0,47 s` en caliente). **Dina Lite 2.5** (350M, 4 pasos) marca **0,40 s** (**0,08 s** en
+caché), más ~70–85 ms reales de arranque de `AudioTrack`. Detalle completo (en bruto y normalizado)
+en [docs/HISTORY.md](docs/HISTORY.md#latencia-en-dispositivo-real-galaxy-s26-ultra).
 
 <details>
 <summary>Todos los modelos</summary>

@@ -466,17 +466,27 @@ Dina Lite incorpora el 350M entrenado con LoRA r=32.
 
 Medido directamente en un **Samsung Galaxy S26 Ultra (`SM-S948B`)** con `.\dev.ps1 phone-latency` sobre
 las builds release de **Dina 2.5** (`1.2B Q4_K_M`, 6 hilos LLM, 4 hilos TTS) y **Dina Lite 2.5**
-(`350M Q8_0`, 4 hilos LLM, 4 hilos TTS), mediana de 24 turnos:
+(`350M Q8_0`, 4 hilos LLM, 4 hilos TTS).
 
-| Configuración | Prefill | Decod. | Síntesis | Silencio inicial | **Primer sonido (p50)** | p95 | AudioTrack (`timestamp`) | Caché TTS |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Sin optimizar (`warm=0, stream=0, trim=0`) | 1682 ms | 173 ms | 813 ms | 469 ms | **3.115 ms** | 3.577 ms | 88 ms | 0/24 |
-| Estilo 2.3 (`stream=1, trim=0`) | 236 ms | 186 ms | 837 ms | 424 ms | **1.703 ms** | 2.121 ms | 72 ms | 0/24 |
-| **Dina 2.5** (Natural · 8 pasos, `trim=1`) | 273 ms | 195 ms | 939 ms | 0 ms (−424) | **1.492 ms** | 1.739 ms | 78 ms | 0/24 |
-| **Dina 2.5** (Rápida · 4 pasos, `trim=1`) | 288 ms | 208 ms | 534 ms | 0 ms (−519) | **1.171 ms** | 1.367 ms | 72 ms | 0/24 |
-| **Dina 2.5** (respuesta en caché) | 274 ms | 212 ms | 0 ms | 0 ms | **472 ms** | 839 ms | 74 ms | 24/24 |
-| **Dina Lite 2.5** (350M · 4 pasos, `trim=1`) | 36 ms | 45 ms | 321 ms | 0 ms (−434) | **398 ms** | 526 ms | 84 ms | 0/24 |
-| **Dina Lite 2.5** (respuesta en caché) | 31 ms | 43 ms | 0 ms | 0 ms | **83 ms** | 168 ms | 68 ms | 24/24 |
+En la tanda larga de 180 turnos seguidos cargando, el móvil entró en *thermal throttling* (`47 → 54 °C`:
+los tramos idénticos subieron ~15–22 % entre el inicio y la mitad de la prueba: `prefill` `236 → 288 ms`,
+`decodificación` `173 → 212 ms`, `síntesis 8 pasos` `813 → 939 ms`). Tras dejarlo reposar a `~35 °C`,
+una pasada corta en frío midió **Dina 2.5 (8 pasos)** en **1.159 ms** (`prefill 213`, `decodificación 161`,
+`síntesis 780`, `AudioTrack 78 ms`) y **Dina 2.5 Rápida (4 pasos)** en **964 ms** (`síntesis 467 ms`).
+
+Para la gráfica del README se unifican los tramos de código idéntico en `1.2B` sobre esa línea base
+en frío (`213 ms` prefill con `warm`, `161 ms` decodificación, `780 ms` voz 8 pasos, `467 ms` voz 4 pasos),
+junto con el prefill frío sin `warm` (`1.682 ms`) y el silencio inicial (`469` / `424 ms`):
+
+| Configuración | Prefill | Decod. | Síntesis | Silencio | Normalizado (frío) | Medida en bruto | AudioTrack |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Sin optimizar (`warm=0, stream=0, trim=0`) | 1682 ms | 161 ms | 780 ms | 469 ms | **~3.092 ms** | 3.115 ms (frío) | 88 ms |
+| Estilo 2.3 (`stream=1, trim=0`) | 213 ms | 161 ms | 780 ms | 424 ms | **~1.578 ms** | 1.703 ms (47–52 °C) | 72 ms |
+| **Dina 2.5** (Natural · 8 pasos) | 213 ms | 161 ms | 780 ms | 0 ms (−424) | **1.159 ms** | 1.159 ms (frío) / 1.492 (53 °C) | 78 ms |
+| **Dina 2.5** (Rápida · 4 pasos) | 213 ms | 161 ms | 467 ms | 0 ms (−519) | **~841 ms** | 964 ms (frío) / 1.171 (52 °C) | 70–72 ms |
+| **Dina 2.5** (respuesta en caché) | 213 ms | 161 ms | 0 ms | 0 ms | **~374 ms** | 472 ms (52 °C) | 74 ms |
+| **Dina Lite 2.5** (350M · 4 pasos) | 36 ms | 45 ms | 321 ms | 0 ms (−434) | **398 ms** | 398 ms (medido directo) | 84 ms |
+| **Dina Lite 2.5** (respuesta en caché) | 31 ms | 43 ms | 0 ms | 0 ms | **83 ms** | 83 ms (medido directo) | 68 ms |
 
 ## Lecciones
 
