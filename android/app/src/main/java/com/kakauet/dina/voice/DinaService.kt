@@ -141,7 +141,7 @@ class DinaService : Service() {
                 appVisible = false
                 if (!settings.backgroundListening) {
                     pipeline?.stopListening()
-                    stopSelf()
+                    if (!turnInProgress) stopSelf()
                 } else {
                     if (ready && mayListen()) pipeline?.startListening()
                     updateWakeLock()
@@ -170,7 +170,7 @@ class DinaService : Service() {
         } else if (mayListen() && (settings.moonshineStt || store.session.value.state == VoiceState.IDLE)) {
             pipeline?.startListening()
         }
-        if (!appVisible && !settings.backgroundListening) stopSelf()
+        if (!appVisible && !settings.backgroundListening && !turnInProgress) stopSelf()
         updateWakeLock()
         updateNotification()
     }
@@ -329,6 +329,7 @@ class DinaService : Service() {
         prewarm?.cancel(); prewarm = null
         pipeline?.stopListening()
         latencyJob = scope.launch {
+            withContext(Dispatchers.Main) { updateWakeLock() }
             val outDir = File(getExternalFilesDir(null), "latency").apply { mkdirs() }
             val doneFile = File(outDir, "DONE").apply { delete() }
             try {
@@ -360,11 +361,17 @@ class DinaService : Service() {
                 doneFile.writeText("ERROR ${error.message ?: error.javaClass.simpleName}\n", Charsets.UTF_8)
             } finally {
                 withContext(Dispatchers.Main) {
-                    if (ready && !controller.isBusy && pipeline?.isTurnActive != true) {
-                        store.setState(VoiceState.IDLE, idleDetail())
-                        if (mayListen()) pipeline?.startListening()
+                    latencyJob = null
+                    updateWakeLock()
+                    if (!appVisible && !settings.backgroundListening) {
+                        stopSelf()
+                    } else {
+                        if (ready && !controller.isBusy && pipeline?.isTurnActive != true) {
+                            store.setState(VoiceState.IDLE, idleDetail())
+                            if (mayListen()) pipeline?.startListening()
+                        }
+                        drainPendingText()
                     }
-                    drainPendingText()
                 }
             }
         }
@@ -413,7 +420,7 @@ class DinaService : Service() {
     }
 
     private fun updateWakeLock() {
-        val shouldHold = settings.backgroundListening && settings.listenScreenOff && !appVisible
+        val shouldHold = latencyJob?.isActive == true || (settings.backgroundListening && settings.listenScreenOff && !appVisible)
         if (shouldHold && wakeLock?.isHeld != true) {
             wakeLock = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Dina::WakeWord")

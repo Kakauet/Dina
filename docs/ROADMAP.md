@@ -9,7 +9,7 @@ renueva toda la interfaz e incorpora **Dina 4.6**. Lo hecho hasta aquí está en
 
 ## Pendiente de la 2.4.4–2.4.5
 
-Comprobados en el Galaxy S26 Ultra la carga inicial sin cierres con ORT 1.24.3, los tiempos de Diagnóstico (`469–520 ms` en Lite, `856 ms` en 1.2B, `timestamp`) y el modo Texto/Audio HAL. Queda probar con voz humana la activación «Dina», el seguimiento (`FOLLOW_UP`) con el reconocimiento de Android y una notificación real al vencer alarma/temporizador.
+Comprobados en el Galaxy S26 Ultra (`SM-S948B`) la carga sin cierres con ORT 1.24.3, `AudioTrack.getTimestamp` (`timestamp`) y la batería completa de latencia de la **2.5** (`1,49 s` en 1.2B Natural / `1,17 s` Rápida / `0,47 s` caché; `0,40 s` en Lite / `0,08 s` caché; +`68–88 ms` AudioTrack HAL). Queda probar con voz humana la activación «Dina», el seguimiento (`FOLLOW_UP`) con el reconocimiento de Android, una notificación real al vencer alarma/temporizador y **Lite** en un móvil de gama media.
 
 ## Pendiente de la 2.4.2
 

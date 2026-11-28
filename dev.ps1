@@ -337,7 +337,7 @@ switch ($Command) {
         $deadline = (Get-Date).AddMinutes(15)
         while ((Get-Date) -lt $deadline) {
             Start-Sleep -Seconds 2
-            $logs = @(& $Adb logcat -d -v raw -s DinaLatency:I DinaLatency:E)
+            $logs = @(& $Adb logcat -d -v raw -s DinaLatency:V)
             if ($logs.Count -gt $seen) {
                 for ($i = $seen; $i -lt $logs.Count; $i++) {
                     $line = $logs[$i]
@@ -348,6 +348,11 @@ switch ($Command) {
                 $seen = $logs.Count
             }
             if ($errLine) { Fail "phone latency: $errLine" }
+            if (-not $doneLine) {
+                $remoteDone = (& $Adb shell "cat '/sdcard/Android/data/$Package/files/latency/DONE' 2>/dev/null" | Select-Object -Last 1)
+                if ($remoteDone -match '^OK ') { $doneLine = $remoteDone }
+                elseif ($remoteDone -match '^ERROR (.+)$') { Fail "phone latency: $($Matches[1])" }
+            }
             if ($doneLine) { break }
         }
         if (-not $doneLine) { Fail "phone latency timed out waiting for DINA_LATENCY_DONE" }
@@ -358,7 +363,7 @@ switch ($Command) {
         & $Adb pull "/sdcard/Android/data/$Package/files/latency/." "$dest" 2>$null | Out-Null
         $ErrorActionPreference = $previous
 
-        $allLogs = @(& $Adb logcat -d -v raw -s DinaLatency:I)
+        $allLogs = @(& $Adb logcat -d -v raw -s DinaLatency:V)
         $jsonLine = $allLogs | Where-Object { $_ -match '^DINA_LATENCY_JSON ' } | Select-Object -Last 1
         if ($jsonLine -and -not (Test-Path (Join-Path $dest "summary.json"))) {
             ($jsonLine -replace '^DINA_LATENCY_JSON ', '') | Set-Content -Encoding UTF8 (Join-Path $dest "summary.json")

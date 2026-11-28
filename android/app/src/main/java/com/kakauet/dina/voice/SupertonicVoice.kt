@@ -84,6 +84,8 @@ class SupertonicVoice(
     override val warmupMs: Double
     @Volatile var lastStages = Stages()
         private set
+    private val sessionLock = Any()
+    @Volatile private var closed = false
 
     init {
         val started = System.nanoTime()
@@ -121,10 +123,11 @@ class SupertonicVoice(
         warmupMs = (System.nanoTime() - warm) / 1_000_000.0
     }
 
-    override fun synthesize(text: String): SpeechAudio {
+    override fun synthesize(text: String): SpeechAudio = synchronized(sessionLock) {
+        check(!closed) { "SupertonicVoice closed" }
         val started = System.nanoTime()
         val ids = SupertonicText.ids(SpanishSpeech.expand(text), indexer)
-        if (ids.size <= 9) return SpeechAudio(FloatArray(0), sampleRate, 0.0) // only "<es></es>"
+        if (ids.size <= 9) return@synchronized SpeechAudio(FloatArray(0), sampleRate, 0.0) // only "<es></es>"
         val length = ids.size.toLong()
         val steps = steps.coerceIn(1, 100)
         val guidedCount = guidedSteps.coerceIn(0, steps)
@@ -204,13 +207,15 @@ class SupertonicVoice(
                 vocoderMs = (done - afterEstimator) / 1_000_000.0,
             )
             lastStages = stages
-            return SpeechAudio(samples, sampleRate, (done - started) / 1_000_000.0, stages = stages)
+            return@synchronized SpeechAudio(samples, sampleRate, (done - started) / 1_000_000.0, stages = stages)
         } finally {
             open.asReversed().forEach { runCatching { it.close() } }
         }
     }
 
-    override fun close() {
+    override fun close() = synchronized(sessionLock) {
+        if (closed) return
+        closed = true
         listOf(durationSession, encoderSession, estimatorSession, vocoderSession, styleTtl, styleDp, keyCond, options).forEach { runCatching { it.close() } }
     }
 

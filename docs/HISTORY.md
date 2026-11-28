@@ -462,6 +462,22 @@ de Dina y de su creador, Kakauet. Las dos ediciones usan el contrato y el prompt
 En el 350M, el ajuste completo (`full=1`) degradó las copias literales frente a LoRA r=32.
 Dina Lite incorpora el 350M entrenado con LoRA r=32.
 
+### Latencia en dispositivo real (Galaxy S26 Ultra)
+
+Medido directamente en un **Samsung Galaxy S26 Ultra (`SM-S948B`)** con `.\dev.ps1 phone-latency` sobre
+las builds release de **Dina 2.5** (`1.2B Q4_K_M`, 6 hilos LLM, 4 hilos TTS) y **Dina Lite 2.5**
+(`350M Q8_0`, 4 hilos LLM, 4 hilos TTS), mediana de 24 turnos:
+
+| Configuración | Prefill | Decod. | Síntesis | Silencio inicial | **Primer sonido (p50)** | p95 | AudioTrack (`timestamp`) | Caché TTS |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Sin optimizar (`warm=0, stream=0, trim=0`) | 1682 ms | 173 ms | 813 ms | 469 ms | **3.115 ms** | 3.577 ms | 88 ms | 0/24 |
+| Estilo 2.3 (`stream=1, trim=0`) | 236 ms | 186 ms | 837 ms | 424 ms | **1.703 ms** | 2.121 ms | 72 ms | 0/24 |
+| **Dina 2.5** (Natural · 8 pasos, `trim=1`) | 273 ms | 195 ms | 939 ms | 0 ms (−424) | **1.492 ms** | 1.739 ms | 78 ms | 0/24 |
+| **Dina 2.5** (Rápida · 4 pasos, `trim=1`) | 288 ms | 208 ms | 534 ms | 0 ms (−519) | **1.171 ms** | 1.367 ms | 72 ms | 0/24 |
+| **Dina 2.5** (respuesta en caché) | 274 ms | 212 ms | 0 ms | 0 ms | **472 ms** | 839 ms | 74 ms | 24/24 |
+| **Dina Lite 2.5** (350M · 4 pasos, `trim=1`) | 36 ms | 45 ms | 321 ms | 0 ms (−434) | **398 ms** | 526 ms | 84 ms | 0/24 |
+| **Dina Lite 2.5** (respuesta en caché) | 31 ms | 43 ms | 0 ms | 0 ms | **83 ms** | 168 ms | 68 ms | 24/24 |
+
 ## Lecciones
 
 1. **El tamaño del modelo no era el cuello de botella.** 350M, 1.2B y 2.6B quedaron en el mismo

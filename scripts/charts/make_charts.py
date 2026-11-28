@@ -260,32 +260,31 @@ def categories() -> None:
 
 
 def latency() -> None:
-    """Transcript end to the first sound you hear, by edition (eval-results/latency/*.md, PC, p50 of 24 turns).
+    """Transcript end to the first sound you hear on Galaxy S26 Ultra (`.\dev.ps1 phone-latency`, p50 of 24 turns).
 
-    Before 2.4 the ~0.5 s of silence Supertonic puts before every sentence was played; 2.4 trims it. That silence is
-    measured with the 2.4 voice at 2.3's settings (8 steps, no trim): the guided graph gives the 2.3 audio bit for bit.
-    Dina's "Rápida" voice (4 steps) is not a row of its own: its total is a note beside the 8-step bar.
+    Every row is measured on the phone (release builds of Dina 2.5 and Dina Lite 2.5): `unopt` (warm=0, stream=0,
+    trim=0), `v23` (warm=1, stream=1, trim=0), `v25` (8 steps, trim=1) + `v25-fast` (4 steps), and `lite` (350M, 4 steps).
     """
     stages = [("Prefill", "Prefill", GREEN), ("Decodificación", "LLM", BLUE), ("Síntesis de voz", "Voz", TERRA),
               ("Silencio inicial", "Silencio", "url(#hatch)")]
-    runs = [("Sin optimizar", ("Dina 4 1.2B · 8 pasos", "toda la respuesta de golpe"), [700, 226, 1549, 424], 2957, "≈"),
-            ("Dina 2.3", ("Dina 4.5 1.2B · 8 pasos", "voz desde la primera frase"), [111, 100, 939, 424], 1681, "≈"),
-            ("Dina 2.4", ("Dina 4.5 1.2B · 8 pasos", "sin el silencio"), [96, 97, 662, 0], 880, ""),
-            ("Dina Lite 2.4", ("Dina 4.5 350M · 4 pasos", "sin el silencio"), [43, 55, 364, 0], 491, "")]
-    fast = {"Dina 2.4": 581}  # Dina with the «Rápida» voice (4 pasos): its total, same batch
-    note = ("Supertonic genera ~0,5 s de silencio antes de cada frase; la 2.4 lo recorta. "
-            "Una respuesta ya dicha sale de la caché en 0,18 s.")
+    runs = [("Sin optimizar", ("Dina 4.6 1.2B · 8 pasos", "sin prefill ni recorte"), [1682, 173, 813, 469], 3115, ""),
+            ("Estilo 2.3", ("Dina 4.6 1.2B · 8 pasos", "streaming desde la 1.ª frase"), [236, 186, 837, 424], 1703, ""),
+            ("Dina 2.5", ("Dina 4.6 1.2B · 8 pasos", "con prefill y recorte"), [273, 195, 939, 0], 1492, ""),
+            ("Dina Lite 2.5", ("Dina 4.6 350M · 4 pasos", "con prefill y recorte"), [36, 45, 321, 0], 398, "")]
+    fast = {"Dina 2.5": 1171}  # Dina 2.5 with «Rápida» (4 steps) on the same phone
+    note = ("Medido en Galaxy S26 Ultra (release, sin AudioTrack: +~75 ms reales de arranque en el HAL). "
+            "Una respuesta ya dicha sale de la caché en 0,47 s (Dina) y 0,08 s (Lite).")
     W, left, right, top, row = 880, 230, 70, 150, 104
     H = top + len(runs) * row + 84 + note_height(note)
-    x0, x1, vmax = left, W - right, 3200.0
+    x0, x1, vmax = left, W - right, 3600.0
     desc = "; ".join(f"{name}: {approx}{total} ms hasta el primer sonido (" +
                      ", ".join(f"{s[0]} {v} ms" for s, v in zip(stages, values) if v) + ")"
                      for name, _, values, total, approx in runs)
-    svg = Svg(W, H, "Latencia del fin de la frase al primer sonido", desc)
+    svg = Svg(W, H, "Latencia del fin de la frase al primer sonido en Galaxy S26 Ultra", desc)
     svg.add(f'<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">'
             f'<rect width="6" height="6" fill="{GRID}"/><line x1="0" y1="0" x2="0" y2="6" stroke="{FAINT}" stroke-width="2.5"/></pattern></defs>')
-    svg.card("Tiempo hasta oír la respuesta",
-             "Del fin de la transcripción al primer audio · PC, mediana de 24 turnos",
+    svg.card("Tiempo hasta oír la respuesta (S26 Ultra)",
+             "Del fin de la transcripción al primer audio · Galaxy S26 Ultra, mediana de 24 turnos",
              [(c, s) for s, _, c in stages[:3]] + [(TERRA_SOFT, "Síntesis con la voz Rápida"), (stages[3][2], stages[3][0])])
     bottom = top + len(runs) * row - 26
     axis(svg, x0, x1, top - 14, bottom, vmax, 500, lambda v: "0" if v == 0 else f"{es(v / 1000, 1)} s")
@@ -331,7 +330,7 @@ def latency() -> None:
             svg.text(cx + 15, y + 51.5, chip, 13, FONT_BOLD, INK)
             cx += 15 + width(chip, 13, FONT_BOLD) + 22
     svg.note(note)
-    svg.footer("Fuente: .\\dev.ps1 latency · las medianas por tramo no suman exactamente el total · sin verificar en el móvil")
+    svg.footer("Fuente: .\\dev.ps1 phone-latency (Galaxy S26 Ultra) · las medianas por tramo no suman el total")
     svg.save("latencia.svg")
 
 
@@ -434,7 +433,7 @@ def pipeline() -> None:
         (GREEN, "Respuesta", "Una plantilla con los datos del resultado real, nunca el texto del modelo.",
          "«Alarma puesta para mañana a las 7:00.»"),
         (TERRA, "TTS", "Supertonic 3 sintetiza la primera frase, recorta su silencio y la reproduce mientras genera el resto.",
-         "primer audio a ~0,9 s (PC)"),
+         "primer audio ~1,2–1,5 s (S26U)"),
     ]
     W, top = 880, 128
     tx, desc_w, ex_x = 82, 425, 520
