@@ -144,4 +144,23 @@ class ConversationControllerTest {
         controller.runTurn("x", TurnOrigin.BENCHMARK)
         assertTrue(store.messages.value.isEmpty())
     }
+
+    @Test
+    fun endSessionDefersResetUntilConcurrentPrepareFinishes() = runBlocking {
+        val brain = FakeBrain({ t.engine.execute(it) })
+        val gate = CompletableDeferred<Unit>()
+        brain.prepareGate = gate
+        controller.attach(brain)
+
+        val preparing = async(kotlinx.coroutines.Dispatchers.Default) { controller.prepare() }
+        while (brain.prepares < 1) kotlinx.coroutines.yield()
+
+        controller.endSession()
+        // Brain is still inside prepare(); reset must not run concurrently.
+        assertEquals(0, brain.conversations)
+
+        gate.complete(Unit)
+        preparing.await()
+        assertEquals(1, brain.conversations)
+    }
 }

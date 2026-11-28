@@ -29,4 +29,12 @@ object PlaybackClock {
      */
     fun mixerRemainingMs(written: Long, headPosition: Int, sampleRate: Int): Double =
         remainingMs(written, unwrap(headPosition), sampleRate)
+
+    /**
+     * True when an `AudioTrack.getTimestamp` sample belongs to the playback started at
+     * [playStartedNs] and does not exceed [written] frames. Reused tracks that were paused and
+     * flushed can briefly report a stale timestamp from the previous utterance.
+     */
+    fun isFreshTimestamp(framePosition: Long, presentedAtNs: Long, written: Long, playStartedNs: Long): Boolean =
+        framePosition in 0L..written && presentedAtNs >= playStartedNs
 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,10 +44,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -59,7 +60,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.kakauet.dina.core.VoiceState
 import com.kakauet.dina.dina
 import com.kakauet.dina.tools.Alarm
@@ -84,7 +84,6 @@ import com.kakauet.dina.tools.ToolWorldJson
 import com.kakauet.dina.tools.VolumeCommand
 import com.kakauet.dina.tools.WhenSpec
 import com.kakauet.dina.tools.WidgetKind
-import com.kakauet.dina.ui.character.Sketcher
 import com.kakauet.dina.ui.components.Action
 import com.kakauet.dina.ui.components.ActionRow
 import com.kakauet.dina.ui.components.AnimatedColumn
@@ -103,6 +102,7 @@ import com.kakauet.dina.ui.components.FitText
 import com.kakauet.dina.ui.components.Overline
 import com.kakauet.dina.ui.components.RoundIconButton
 import com.kakauet.dina.ui.components.SketchCheck
+import com.kakauet.dina.ui.components.SketchDivider
 import com.kakauet.dina.ui.components.SketchIcon
 import com.kakauet.dina.ui.components.SketchRing
 import com.kakauet.dina.ui.components.enter
@@ -131,9 +131,7 @@ private fun rememberRunner(): (ToolCommand) -> Unit {
 }
 
 /**
- * Wall clock that ticks every [intervalMs] while [running] and the widget is on screen. It is a
- * state: read it only where the time is shown (a small readout, or a ring in the draw phase), so
- * the ticks do not recompose the whole card.
+ * Wall clock that ticks every [intervalMs] while [running] and the widget is on screen.
  */
 @Composable
 fun rememberClock(running: Boolean, intervalMs: Long = 250L): State<Long> {
@@ -186,9 +184,9 @@ private fun ringingWobble(active: Boolean): () -> Float {
 fun ContextualWidgetView(widget: ContextualWidget, world: ToolWorld, modifier: Modifier = Modifier) {
     Column(modifier) {
         when (widget.kind) {
-            WidgetKind.TIMER -> FocusedOrList(widget, world.timers, Timer::id, "temporizadores") { TimerCard(it, compact = true) }
-            WidgetKind.ALARM -> FocusedOrList(widget, world.alarms, Alarm::id, "alarmas") { AlarmCard(it, compact = true) }
-            WidgetKind.STOPWATCH -> FocusedOrList(widget, world.stopwatches, Stopwatch::id, "cronómetros") { StopwatchCard(it, compact = true) }
+            WidgetKind.TIMER -> FocusedOrList(widget, world.timers, Timer::id, "temporizadores", DinaIcon.HOURGLASS) { TimerCard(it, compact = true) }
+            WidgetKind.ALARM -> FocusedOrList(widget, world.alarms, Alarm::id, "alarmas", DinaIcon.BELL) { AlarmCard(it, compact = true) }
+            WidgetKind.STOPWATCH -> FocusedOrList(widget, world.stopwatches, Stopwatch::id, "cronómetros", DinaIcon.STOPWATCH) { StopwatchCard(it, compact = true) }
             WidgetKind.SHOPPING -> ShoppingCard(world.shopping, compact = true)
             WidgetKind.VOLUME -> VolumeCard()
             WidgetKind.CALCULATOR -> ValueCard("Cálculo", widget.value.orEmpty())
@@ -204,24 +202,25 @@ private fun <T> FocusedOrList(
     items: List<T>,
     id: (T) -> String,
     plural: String,
+    icon: DinaIcon,
     card: @Composable (T) -> Unit,
 ) {
     if (widget.showAll) {
-        if (items.isEmpty()) EmptyState("No hay $plural", "Cuando quieras, pídemelo.", mood = VoiceState.FOLLOW_UP)
+        if (items.isEmpty()) EmptyState("No hay $plural", "Cuando quieras, pídemelo.", icon = icon)
         else Column(verticalArrangement = Arrangement.spacedBy(Dina.spacing.s)) {
             items.take(2).forEach { card(it) }
-            if (items.size > 2) Caption("+ ${items.size - 2} más en Mis cosas", Modifier.padding(start = Dina.spacing.cardX))
+            if (items.size > 2) Caption("+ ${items.size - 2} más en Mis cosas", Modifier.padding(start = Dina.spacing.s))
         }
     } else {
         val item = widget.focusId?.let { focus -> items.firstOrNull { id(it) == focus } } ?: items.lastOrNull()
-        if (item == null) EmptyState("Ya no está", "Ha terminado o se ha borrado.", mood = VoiceState.THINKING) else card(item)
+        if (item == null) EmptyState("Ya no está", "Ha terminado o se ha borrado.", mood = VoiceState.THINKING, icon = icon) else card(item)
     }
 }
 
-/** How a dial looks: running (accent), paused (muted, still) or ringing (warm, wobbling). */
+/** How a dial looks: running (accent), paused (muted, still) or ringing (coral warm, wobbling). */
 private enum class DialMood { RUNNING, PAUSED, RINGING }
 
-/** Ring with an icon in the middle; [progress] is read while drawing. */
+/** Clean progress dial with crisp circular stroke and centered icon. */
 @Composable
 private fun Dial(progress: () -> Float, icon: DinaIcon, mood: DialMood, compact: Boolean) {
     val c = Dina.colors
@@ -229,7 +228,7 @@ private fun Dial(progress: () -> Float, icon: DinaIcon, mood: DialMood, compact:
     val (ring, track, ink) = when (mood) {
         DialMood.RUNNING -> Triple(c.accent, c.surfaceSunken, c.accent)
         DialMood.PAUSED -> Triple(c.lineStrong, c.surfaceSunken, c.inkMuted)
-        DialMood.RINGING -> Triple(c.warm, c.warm.copy(alpha = 0.3f), c.onWarm)
+        DialMood.RINGING -> Triple(c.warm, c.warm.copy(alpha = 0.25f), c.warm)
     }
     Box(Modifier.size(if (compact) Dina.sizes.dialCompact else Dina.sizes.dial), contentAlignment = Alignment.Center) {
         SketchRing(
@@ -253,7 +252,7 @@ private fun Dial(progress: () -> Float, icon: DinaIcon, mood: DialMood, compact:
     }
 }
 
-/** A big number that shrinks to fit narrow cards and large fonts instead of being cut. */
+/** Tabular display number that scales smoothly to fit compact widths. */
 @Composable
 private fun BigNumber(text: String, small: Boolean, color: Color, modifier: Modifier = Modifier) {
     val style = if (small) Dina.type.numberSmall else Dina.type.number
@@ -269,7 +268,9 @@ fun TimerCard(timer: Timer, compact: Boolean = false) {
     val ringing = timer.status == TimerStatus.RINGING
     val paused = timer.status == TimerStatus.PAUSED
     val now = rememberClock(running = timer.status == TimerStatus.RUNNING)
-    DinaCard(tone = if (ringing) CardTone.WARM else CardTone.PLAIN) {
+    val cardPad = if (compact) PaddingValues(horizontal = Dina.spacing.l, vertical = Dina.spacing.m + Dina.spacing.xxs)
+    else PaddingValues(horizontal = Dina.spacing.cardX, vertical = Dina.spacing.cardY)
+    DinaCard(tone = if (ringing) CardTone.WARM else CardTone.PLAIN, padding = cardPad) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Dial(
                 { if (ringing) 1f else timer.remainingAt(now.value).toFloat() / timer.durationMs.coerceAtLeast(1L) },
@@ -277,7 +278,7 @@ fun TimerCard(timer: Timer, compact: Boolean = false) {
                 when { ringing -> DialMood.RINGING; paused -> DialMood.PAUSED; else -> DialMood.RUNNING },
                 compact,
             )
-            Column(Modifier.padding(start = Dina.spacing.l - Dina.spacing.xxs).weight(1f)) {
+            Column(Modifier.padding(start = Dina.spacing.l).weight(1f)) {
                 Overline("Temporizador" + (timer.label?.let { " · $it" } ?: ""), color = if (ringing) c.onWarm else c.accent)
                 TimerReadout(timer, now, compact)
                 if (paused) Chip("En pausa", Modifier.padding(top = Dina.spacing.xxs), DinaIcon.PAUSE, tone = CardTone.PLAIN)
@@ -303,7 +304,6 @@ fun TimerCard(timer: Timer, compact: Boolean = false) {
     }
 }
 
-/** The countdown itself: the only part of the card that changes every tick. */
 @Composable
 private fun TimerReadout(timer: Timer, now: State<Long>, compact: Boolean) {
     val c = Dina.colors
@@ -350,7 +350,7 @@ fun AlarmCard(alarm: Alarm, compact: Boolean = false) {
             AnimatedVisibility(ringing, enter = motion.enter(), exit = motion.exit()) {
                 Row {
                     Dial({ 1f }, DinaIcon.BELL, DialMood.RINGING, compact = true)
-                    Spacer(Modifier.width(Dina.spacing.l - Dina.spacing.xxs))
+                    Spacer(Modifier.width(Dina.spacing.l))
                 }
             }
             Column(Modifier.weight(1f)) {
@@ -411,7 +411,7 @@ fun AlarmCard(alarm: Alarm, compact: Boolean = false) {
                 }) { Text("Guardar", style = Dina.type.label, color = c.accent) }
             },
             dismissButton = { TextButton(onClick = { pickTime = false }) { Text("Cancelar", style = Dina.type.label, color = c.inkMuted) } },
-            containerColor = c.dinaBubble,
+            containerColor = c.surface,
             shape = Dina.shapes.card,
         )
     }
@@ -438,7 +438,7 @@ fun AlarmCard(alarm: Alarm, compact: Boolean = false) {
                 }
             },
             confirmButton = { TextButton(onClick = { pickRepeat = false }) { Text("Cerrar", style = Dina.type.label, color = c.accent) } },
-            containerColor = c.dinaBubble,
+            containerColor = c.surface,
             shape = Dina.shapes.card,
         )
     }
@@ -452,7 +452,7 @@ fun StopwatchCard(stopwatch: Stopwatch, compact: Boolean = false) {
     DinaCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Dial({ (stopwatch.elapsedAt(now.value) % 60_000L) / 60_000f }, if (paused) DinaIcon.PAUSE else DinaIcon.STOPWATCH, if (paused) DialMood.PAUSED else DialMood.RUNNING, compact)
-            Column(Modifier.padding(start = Dina.spacing.l - Dina.spacing.xxs).weight(1f)) {
+            Column(Modifier.padding(start = Dina.spacing.l).weight(1f)) {
                 Overline("Cronómetro" + (stopwatch.label?.let { " · $it" } ?: ""))
                 StopwatchReadout(stopwatch, now, compact)
                 if (paused) Chip("En pausa", Modifier.padding(top = Dina.spacing.xxs), DinaIcon.PAUSE, tone = CardTone.PLAIN)
@@ -473,7 +473,6 @@ fun StopwatchCard(stopwatch: Stopwatch, compact: Boolean = false) {
     }
 }
 
-/** Minutes, seconds and tenths: recomposes ten times a second, alone. */
 @Composable
 private fun StopwatchReadout(stopwatch: Stopwatch, now: State<Long>, compact: Boolean) {
     val c = Dina.colors
@@ -481,7 +480,7 @@ private fun StopwatchReadout(stopwatch: Stopwatch, now: State<Long>, compact: Bo
     val paused = stopwatch.status == StopwatchStatus.PAUSED
     Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.clearAndSetSemantics { contentDescription = "Llevas ${spoken(elapsed)}" }) {
         BigNumber(clock(elapsed), small = compact || elapsed >= 3_600_000L, color = if (paused) c.inkMuted else c.ink, modifier = Modifier.weight(1f, fill = false))
-        Text(",${elapsed % 1000 / 100}", Modifier.padding(bottom = Dina.spacing.s - Dina.spacing.xxs), style = Dina.type.heading, color = c.inkMuted)
+        Text(",${elapsed % 1000 / 100}", Modifier.padding(bottom = Dina.spacing.xs), style = Dina.type.heading, color = c.inkMuted)
     }
 }
 
@@ -501,11 +500,12 @@ fun ShoppingCard(items: List<ShoppingItem>, compact: Boolean = false) {
         }
         val visible = if (compact) items.take(4) else items
         AnimatedColumn(visible, key = { it.id }, Modifier.padding(top = Dina.spacing.xs)) { item ->
+            if (item !== visible.first()) SketchDivider(color = c.line.copy(alpha = 0.55f))
             ShoppingRow(item, compact, onToggle = { checked ->
                 execute(if (checked) ShoppingCommand.Mark(byId(item.id)) else ShoppingCommand.Unmark(byId(item.id)))
             }, onEdit = { editing = item }, onRemove = { execute(ShoppingCommand.Remove(byId(item.id))) })
         }
-        if (compact && items.size > visible.size) Caption("+ ${items.size - visible.size} más en Mis cosas")
+        if (compact && items.size > visible.size) Caption("+ ${items.size - visible.size} más en Mis cosas", Modifier.padding(top = Dina.spacing.xs))
     }
     editing?.let { item ->
         ShoppingEditDialog(item, onDismiss = { editing = null }) { name, quantity ->
@@ -514,7 +514,7 @@ fun ShoppingCard(items: List<ShoppingItem>, compact: Boolean = false) {
     }
 }
 
-/** One thing to buy: tick it off (a hand-drawn line crosses it out), tap it to edit, or remove it. */
+/** One item to buy: smooth animated rounded tick + crisp horizontal strike on completion. */
 @Composable
 private fun ShoppingRow(item: ShoppingItem, compact: Boolean, onToggle: (Boolean) -> Unit, onEdit: () -> Unit, onRemove: () -> Unit) {
     val c = Dina.colors
@@ -538,20 +538,20 @@ private fun ShoppingRow(item: ShoppingItem, compact: Boolean, onToggle: (Boolean
                 .pressFeedback(press)
                 .clickable(press, indication = null, onClickLabel = "Editar", onClick = onEdit)
                 .padding(vertical = Dina.spacing.m)
-                .drawWithCache {
-                    // Crossed out by hand, drawn in as the box is ticked.
-                    val sk = Sketcher()
-                    val first = layout
-                    val y = if (first != null && first.lineCount > 0) (first.getLineTop(0) + first.getLineBottom(0)) / 2f else size.height / 2f
-                    val right = if (first != null && first.lineCount > 0) first.getLineRight(0) else size.width
-                    val line = Path()
-                    sk.begin().point(-2f * density, y + density).point(right * 0.5f, y - density * 0.6f).point(right + 2f * density, y + density * 0.4f)
-                        .jitter(0.6f * density, item.id.hashCode()).curve(false, 4)
-                    sk.brush(line, 1.8f * density, item.id.hashCode(), variation = 0.3f, taper = 0.5f, weight = 0f)
-                    onDrawWithContent {
-                        drawContent()
-                        val p = struck.coerceIn(0f, 1f)
-                        if (p > 0.01f) clipRect(right = (right + 4f * density) * p) { drawPath(line, c.inkMuted) }
+                .drawWithContent {
+                    drawContent()
+                    val p = struck.coerceIn(0f, 1f)
+                    if (p > 0.01f) {
+                        val first = layout
+                        val y = if (first != null && first.lineCount > 0) (first.getLineTop(0) + first.getLineBottom(0)) / 2f else size.height / 2f
+                        val right = if (first != null && first.lineCount > 0) first.getLineRight(0) else size.width
+                        drawLine(
+                            color = c.inkMuted,
+                            start = Offset(0f, y),
+                            end = Offset(right * p, y),
+                            strokeWidth = 1.6.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
                     }
                 },
             style = Dina.type.body,
@@ -590,7 +590,7 @@ private fun ShoppingEditDialog(item: ShoppingItem, onDismiss: () -> Unit, onSave
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar", style = Dina.type.label, color = c.inkMuted) } },
-        containerColor = c.dinaBubble,
+        containerColor = c.surface,
         shape = Dina.shapes.card,
     )
 }
@@ -605,7 +605,7 @@ fun ShoppingComposer() {
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dina.spacing.s)) {
         DinaTextField(
-            text, { text = it }, "Añadir a la lista", Modifier.weight(1f),
+            text, { text = it }, "Añadir a la lista…", Modifier.weight(1f),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { add() }),
         )
@@ -640,8 +640,8 @@ fun ValueCard(label: String, value: String, icon: DinaIcon = DinaIcon.SPARK, det
             SketchIcon(icon, null, tint = Dina.colors.accent, size = Dina.sizes.icon)
             Overline(label, Modifier.padding(start = Dina.spacing.iconGap))
         }
-        detail?.let { Text("$it =", Modifier.padding(top = Dina.spacing.s - Dina.spacing.xxs), style = Dina.type.body, color = Dina.colors.inkMuted) }
-        Text(value, Modifier.padding(top = if (detail == null) Dina.spacing.s - Dina.spacing.xxs else 0.dp), style = Dina.type.display, color = Dina.colors.ink)
+        detail?.let { Text("$it =", Modifier.padding(top = Dina.spacing.s), style = Dina.type.body, color = Dina.colors.inkMuted) }
+        Text(value, Modifier.padding(top = if (detail == null) Dina.spacing.xs else 0.dp), style = Dina.type.display, color = Dina.colors.ink)
     }
 }
 

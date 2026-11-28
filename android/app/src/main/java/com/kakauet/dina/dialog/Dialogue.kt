@@ -134,7 +134,7 @@ class Dialogue(
                 "undo" -> t.undo()
                 "drop", "nope" -> { t.replies += Reply.Dropped(pending != null); pending = null }
                 "yes" -> t.yes()
-                "stop" -> t.stop()
+                "stop" -> t.stop(skipRingingAlarms = actions.any { it.op == "alarm.snooze" })
                 else -> t.domain(action)
             }
         }
@@ -259,10 +259,13 @@ class Dialogue(
             }
         }
 
-        fun stop() {
-            val ringingAlarms = snap.world.alarms.filter { it.status == AlarmStatus.RINGING }
+        fun stop(skipRingingAlarms: Boolean = false) {
+            val ringingAlarms = if (skipRingingAlarms) emptyList() else snap.world.alarms.filter { it.status == AlarmStatus.RINGING }
             val ringingTimers = snap.world.timers.filter { it.status == TimerStatus.RINGING }
-            if (ringingAlarms.isEmpty() && ringingTimers.isEmpty()) { replies += Reply.NothingRinging; return }
+            if (ringingAlarms.isEmpty() && ringingTimers.isEmpty()) {
+                if (!skipRingingAlarms) replies += Reply.NothingRinging
+                return
+            }
             ringingAlarms.forEach { exec(AlarmCommand.Dismiss(Target(id = it.id)), Item(Domain.ALARM, it.id, it.label, it)) }
             ringingTimers.forEach { exec(TimerCommand.Dismiss(Target(id = it.id)), Item(Domain.TIMER, it.id, it.label, it)) }
         }

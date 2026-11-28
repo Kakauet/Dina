@@ -11,32 +11,39 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -47,10 +54,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -59,30 +68,34 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.dp
 import com.kakauet.dina.core.DinaMessage
 import com.kakauet.dina.core.MessageRole
 import com.kakauet.dina.core.SessionState
 import com.kakauet.dina.core.VoiceState
+import com.kakauet.dina.tools.AlarmStatus
 import com.kakauet.dina.tools.ContextualWidget
+import com.kakauet.dina.tools.TimerStatus
 import com.kakauet.dina.tools.ToolWorld
 import com.kakauet.dina.tools.WidgetKind
 import com.kakauet.dina.ui.character.DinaCharacter
 import com.kakauet.dina.ui.components.ButtonStyle
 import com.kakauet.dina.ui.components.Caption
 import com.kakauet.dina.ui.components.CardTone
+import com.kakauet.dina.ui.components.DinaBottomBar
 import com.kakauet.dina.ui.components.DinaButton
 import com.kakauet.dina.ui.components.DinaCard
 import com.kakauet.dina.ui.components.DinaIcon
 import com.kakauet.dina.ui.components.DinaTextField
-import com.kakauet.dina.ui.components.FitText
 import com.kakauet.dina.ui.components.From
+import com.kakauet.dina.ui.components.GroupedCard
 import com.kakauet.dina.ui.components.Halo
 import com.kakauet.dina.ui.components.LevelMeter
+import com.kakauet.dina.ui.components.MainTab
 import com.kakauet.dina.ui.components.Overline
-import com.kakauet.dina.ui.components.PillSwitch
 import com.kakauet.dina.ui.components.RoundIconButton
 import com.kakauet.dina.ui.components.SketchBar
+import com.kakauet.dina.ui.components.SketchDivider
 import com.kakauet.dina.ui.components.SketchIcon
 import com.kakauet.dina.ui.components.SpeechBubble
 import com.kakauet.dina.ui.components.Tail
@@ -93,7 +106,6 @@ import com.kakauet.dina.ui.components.exit
 import com.kakauet.dina.ui.components.pressFeedback
 import com.kakauet.dina.ui.components.rememberSmoothedLevel
 import com.kakauet.dina.ui.components.riseBetween
-import com.kakauet.dina.ui.components.sketchBackground
 import com.kakauet.dina.ui.components.slideBetween
 import com.kakauet.dina.ui.components.spring
 import com.kakauet.dina.ui.components.tween
@@ -105,9 +117,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-enum class HomeMode { VOICE, TEXT }
-
-/** Everything the home screen shows; built in [com.kakauet.dina.ui.DinaApp] from the stores. */
+/** Everything the top-level shell shows; built in [com.kakauet.dina.ui.DinaApp] from the stores. */
 data class HomeUiState(
     val session: SessionState,
     val messages: List<DinaMessage>,
@@ -119,9 +129,8 @@ data class HomeUiState(
 fun HomeScreen(
     state: HomeUiState,
     audioLevel: State<Float>,
-    mode: HomeMode,
-    onModeChange: (HomeMode) -> Unit,
-    onOpenThings: () -> Unit,
+    tab: MainTab,
+    onTabChange: (MainTab) -> Unit,
     onOpenSettings: () -> Unit,
     onSend: (String) -> Boolean,
     onNewConversation: () -> Unit,
@@ -129,47 +138,107 @@ fun HomeScreen(
 ) {
     val c = Dina.colors
     val motion = Dina.motion
+    val world = state.world
+    val activeThingsCount = world.timers.size + world.alarms.count { it.status != AlarmStatus.DISABLED } +
+        world.stopwatches.size + world.shopping.count { !it.completed }
+    val hasRinging = world.timers.any { it.status == TimerStatus.RINGING } || world.alarms.any { it.status == AlarmStatus.RINGING }
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
     Column(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(0f to c.backgroundTint, 0.55f to c.background))
-            .safeDrawingPadding(),
+            .background(Brush.verticalGradient(0f to c.backgroundTint, 0.42f to c.background))
+            .statusBarsPadding(),
     ) {
-        Header(onOpenThings, onOpenSettings)
-        PillSwitch(
-            listOf("Voz" to DinaIcon.MIC, "Texto" to DinaIcon.CHAT),
-            mode.ordinal,
-            { onModeChange(HomeMode.entries[it]) },
-            Modifier.align(Alignment.CenterHorizontally).widthIn(max = Dina.sizes.readable - Dina.spacing.xxl * 2).fillMaxWidth().padding(horizontal = Dina.spacing.gutter),
+        MainTopBar(
+            tab = tab,
+            session = state.session,
+            showClearChat = tab == MainTab.CHAT && state.messages.isNotEmpty(),
+            onNewConversation = onNewConversation,
+            onOpenSettings = onOpenSettings,
         )
         AnimatedContent(
-            mode,
+            tab,
             Modifier.weight(1f),
             transitionSpec = { slideBetween(motion, forward = targetState.ordinal > initialState.ordinal) },
-            label = "mode",
+            label = "tab",
         ) { current ->
             when (current) {
-                HomeMode.VOICE -> VoiceView(state, audioLevel, onRetry)
-                HomeMode.TEXT -> ChatView(state, audioLevel, onSend, onNewConversation)
+                MainTab.VOICE -> VoiceView(state, audioLevel, onRetry)
+                MainTab.CHAT -> ChatView(state, audioLevel, onSend)
+                MainTab.THINGS -> MyThingsBody(world)
             }
+        }
+        AnimatedVisibility(!(tab == MainTab.CHAT && imeVisible), enter = motion.enter(), exit = motion.exit()) {
+            DinaBottomBar(
+                selected = tab,
+                onSelect = onTabChange,
+                thingsCount = activeThingsCount,
+                hasRinging = hasRinging,
+            )
         }
     }
 }
 
 @Composable
-private fun Header(onOpenThings: () -> Unit, onOpenSettings: () -> Unit) {
+private fun MainTopBar(
+    tab: MainTab,
+    session: SessionState,
+    showClearChat: Boolean,
+    onNewConversation: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val c = Dina.colors
+    val statusDot = when {
+        session.state == VoiceState.ERROR -> c.warm
+        !session.ready -> c.sun
+        else -> c.accent
+    }
+    val statusLabel = when {
+        session.state == VoiceState.ERROR -> "Revisar"
+        !session.ready -> "Cargando"
+        else -> "En local"
+    }
     Row(
-        Modifier.fillMaxWidth().padding(start = Dina.spacing.gutter, end = Dina.spacing.gutter, top = Dina.spacing.xs, bottom = Dina.spacing.s),
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Dina.spacing.gutter, vertical = Dina.spacing.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text("Dina", Modifier.semantics { heading() }, style = Dina.type.display, color = Dina.colors.ink, maxLines = 1)
-            val muted = Dina.colors.inkMuted
-            FitText("ASISTENTE LOCAL", Dina.type.overline, { muted }, minSize = Dina.type.overlineMin)
+        if (tab == MainTab.THINGS) {
+            Text("Mis cosas", Modifier.weight(1f).semantics { heading() }, style = Dina.type.display, color = c.ink, maxLines = 1)
+        } else {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text("Dina", Modifier.semantics { heading() }, style = Dina.type.display, color = c.ink, maxLines = 1)
+                if (!showClearChat || session.state == VoiceState.ERROR || !session.ready) {
+                    Spacer(Modifier.width(Dina.spacing.m))
+                    Row(
+                        Modifier
+                            .background(c.surface.copy(alpha = 0.85f), Dina.shapes.pill)
+                            .border(Dina.sizes.stroke, c.line, Dina.shapes.pill)
+                            .padding(horizontal = Dina.spacing.s + Dina.spacing.xxs, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(7.dp).background(statusDot, CircleShape))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            statusLabel,
+                            style = Dina.type.caption.copy(fontSize = Dina.type.overline.fontSize),
+                            color = c.inkMuted,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
         }
-        DinaButton("Mis cosas", onOpenThings, icon = DinaIcon.LIST)
-        Spacer(Modifier.width(Dina.spacing.s))
-        RoundIconButton(DinaIcon.GEAR, "Ajustes", onOpenSettings)
+        AnimatedVisibility(showClearChat) {
+            Row {
+                DinaButton("Nueva", onNewConversation, vectorIcon = Icons.Rounded.Refresh, style = ButtonStyle.SECONDARY)
+                Spacer(Modifier.width(Dina.spacing.s))
+            }
+        }
+        RoundIconButton(DinaIcon.GEAR, "Ajustes", onOpenSettings, style = ButtonStyle.SECONDARY, size = 44.dp)
     }
 }
 
@@ -187,12 +256,11 @@ private fun VoiceState.title(ready: Boolean): String = when (this) {
     VoiceState.ERROR -> if (ready) "Vaya, algo ha fallado" else "No he podido arrancar"
 }
 
-/** The disk behind Dina takes on the mood: green while she listens, sunny while she thinks, peach on errors. */
+/** Ambient radial aura tint behind Dina. */
 private fun DinaPalette.haloFor(state: VoiceState): Color = when (state) {
-    // In dark the disk only tints, so her ink outline keeps reading on it.
-    VoiceState.ACTIVATED, VoiceState.LISTENING, VoiceState.FOLLOW_UP, VoiceState.SPEAKING -> if (isDark) lerp(halo, accent, 0.2f) else accentSoft
-    VoiceState.TRANSCRIBING, VoiceState.THINKING, VoiceState.EXECUTING -> lerp(halo, sun, if (isDark) 0.18f else 0.32f)
-    VoiceState.ERROR -> if (isDark) lerp(halo, warm, 0.3f) else warmSoft
+    VoiceState.ACTIVATED, VoiceState.LISTENING, VoiceState.FOLLOW_UP, VoiceState.SPEAKING -> if (isDark) lerp(halo, accent, 0.35f) else accentSoft
+    VoiceState.TRANSCRIBING, VoiceState.THINKING, VoiceState.EXECUTING -> lerp(halo, sun, if (isDark) 0.28f else 0.42f)
+    VoiceState.ERROR -> if (isDark) lerp(halo, warm, 0.36f) else warmSoft
     VoiceState.LOADING -> if (isDark) halo else surfaceAlt
     VoiceState.IDLE -> halo
 }
@@ -230,87 +298,103 @@ private fun VoiceView(state: HomeUiState, audioLevel: State<Float>, onRetry: () 
     val expired = rememberExpired(session.widget?.expiresAtMs)
     val liveWidget = session.widget?.takeIf { it.autoOpen && !expired }
     val idle = voice == VoiceState.IDLE && session.ready && session.transcript.isBlank() && session.response.isBlank() && liveWidget == null
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Dina.spacing.gutter),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(Modifier.padding(top = Dina.spacing.s).size(Dina.sizes.character + Dina.spacing.xs), contentAlignment = Alignment.Center) {
-            Halo(
-                { halo },
-                c.shadow,
-                outline = null,
-                modifier = Modifier.size(Dina.sizes.character - Dina.spacing.s).graphicsLayer {
-                    // The disk breathes with the sound: yours while she listens, hers while she speaks.
-                    val swell = 1f + 0.05f * level.value
-                    scaleX = swell
-                    scaleY = swell
-                },
-            )
-            DinaCharacter(voice, Modifier.size(Dina.sizes.character), audioLevel = { audioLevel.value })
-        }
-        AnimatedContent(voice.title(session.ready), transitionSpec = { riseBetween(motion) }, label = "state") { title ->
-            Text(title, Modifier.padding(top = Dina.spacing.xs), style = Dina.type.state, color = c.ink, textAlign = TextAlign.Center)
-        }
-        AnimatedVisibility(hearing, enter = motion.enter(), exit = motion.exit()) {
-            LevelMeter({ level.value }, Modifier.padding(top = Dina.spacing.s), color = c.accent)
-        }
-        // Details that matter (Moonshine, a turn's progress); loading and errors have their own cards.
-        val detail = session.detail.takeIf {
-            voice != VoiceState.LOADING && voice != VoiceState.ERROR && it.trimEnd('…', '.') != voice.label.trimEnd('…', '.')
-        }
-        val shownDetail = rememberLast(detail) { it != null }
-        AnimatedVisibility(detail != null, enter = motion.enter(), exit = motion.exit()) {
-            Caption(
-                shownDetail.orEmpty(),
-                Modifier.padding(top = Dina.spacing.xs, start = Dina.spacing.m, end = Dina.spacing.m),
-                textAlign = TextAlign.Center,
-                maxLines = 3,
-            )
-        }
-        Spacer(Modifier.height(Dina.spacing.l))
 
-        AnimatedVisibility(voice == VoiceState.LOADING, enter = motion.enter(), exit = motion.exit()) {
-            LoadingCard(session)
-        }
-        val error = rememberLast(session.takeIf { voice == VoiceState.ERROR }) { it != null }
-        AnimatedVisibility(voice == VoiceState.ERROR, enter = motion.enter(), exit = motion.exit()) {
-            if (error != null) ErrorCard(error, onRetry)
-        }
-        AnimatedVisibility(idle, enter = motion.enter(), exit = motion.exit()) {
-            IdleHint()
-        }
+    val detail = session.detail.takeIf {
+        voice != VoiceState.LOADING && voice != VoiceState.ERROR && it.trimEnd('…', '.') != voice.label.trimEnd('…', '.')
+    }
+    val shownDetail = rememberLast(detail) { it != null }
 
-        val transcript = rememberLast(session.transcript) { it.isNotBlank() }
-        AnimatedVisibility(session.transcript.isNotBlank(), Modifier.align(Alignment.End), enter = motion.enter(), exit = motion.exit()) {
-            SpeechBubble(
-                mine = true,
-                tail = Tail.BOTTOM_END,
-                modifier = Modifier.padding(start = Dina.spacing.xxl).widthIn(max = Dina.sizes.readable).animateContentSize(motion.spring(motion.smooth)),
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = maxHeight)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = Dina.spacing.gutter),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = if (idle) Arrangement.SpaceBetween else Arrangement.Top,
+        ) {
+            if (idle) Spacer(Modifier.height(Dina.spacing.xs))
+
+            Column(
+                Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Overline("Tú", color = c.inkMuted)
-                Text(transcript, Modifier.padding(top = Dina.spacing.xxs), style = Dina.type.bodyLarge, color = c.ink, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                Box(Modifier.padding(top = Dina.spacing.s).size(Dina.sizes.character + 24.dp), contentAlignment = Alignment.Center) {
+                    Halo(
+                        { halo },
+                        c.shadow,
+                        outline = null,
+                        modifier = Modifier.size(Dina.sizes.character + 24.dp).graphicsLayer {
+                            val swell = 1f + 0.08f * level.value
+                            scaleX = swell
+                            scaleY = swell
+                        },
+                    )
+                    DinaCharacter(voice, Modifier.size(Dina.sizes.character), audioLevel = { audioLevel.value })
+                }
+                AnimatedContent(voice.title(session.ready), transitionSpec = { riseBetween(motion) }, label = "state") { title ->
+                    Text(title, Modifier.padding(top = Dina.spacing.xs), style = Dina.type.state, color = c.ink, textAlign = TextAlign.Center)
+                }
+                AnimatedVisibility(hearing, enter = motion.enter(), exit = motion.exit()) {
+                    LevelMeter({ level.value }, Modifier.padding(top = Dina.spacing.s), color = c.accent)
+                }
+                AnimatedVisibility(detail != null, enter = motion.enter(), exit = motion.exit()) {
+                    Caption(
+                        shownDetail.orEmpty(),
+                        Modifier.padding(top = Dina.spacing.xs, start = Dina.spacing.m, end = Dina.spacing.m),
+                        textAlign = TextAlign.Center,
+                        maxLines = 3,
+                    )
+                }
+            }
+
+            if (idle) {
+                AnimatedVisibility(true, enter = motion.enter(), exit = motion.exit()) {
+                    IdleHint(Modifier.padding(top = Dina.spacing.l, bottom = Dina.spacing.l))
+                }
+            } else {
+                Column(
+                    Modifier.fillMaxWidth().padding(top = Dina.spacing.l, bottom = Dina.spacing.xl),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    AnimatedVisibility(voice == VoiceState.LOADING, enter = motion.enter(), exit = motion.exit()) {
+                        LoadingCard(session)
+                    }
+                    val error = rememberLast(session.takeIf { voice == VoiceState.ERROR }) { it != null }
+                    AnimatedVisibility(voice == VoiceState.ERROR, enter = motion.enter(), exit = motion.exit()) {
+                        if (error != null) ErrorCard(error, onRetry)
+                    }
+                    val transcript = rememberLast(session.transcript) { it.isNotBlank() }
+                    AnimatedVisibility(session.transcript.isNotBlank(), Modifier.align(Alignment.End), enter = motion.enter(), exit = motion.exit()) {
+                        SpeechBubble(
+                            mine = true,
+                            tail = Tail.BOTTOM_END,
+                            modifier = Modifier.padding(start = Dina.spacing.xxl).widthIn(max = Dina.sizes.readable).animateContentSize(motion.spring(motion.smooth)),
+                        ) {
+                            Text(transcript, style = Dina.type.bodyLarge, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    val response = rememberLast(session.response) { it.isNotBlank() }
+                    AnimatedVisibility(session.response.isNotBlank(), Modifier.align(Alignment.Start), enter = motion.enter(), exit = motion.exit()) {
+                        SpeechBubble(
+                            mine = false,
+                            tail = Tail.BOTTOM_START,
+                            modifier = Modifier.padding(end = Dina.spacing.xl, top = Dina.spacing.s).widthIn(max = Dina.sizes.readable).animateContentSize(motion.spring(motion.smooth)),
+                        ) {
+                            Text(response, style = Dina.type.bodyLarge, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    val widget = rememberLast<ContextualWidget?>(liveWidget) { it != null }
+                    AnimatedVisibility(liveWidget != null, enter = motion.enter(), exit = motion.exit()) {
+                        if (widget != null) ContextualWidgetView(widget, state.world, Modifier.padding(top = Dina.spacing.m))
+                    }
+                }
             }
         }
-        val response = rememberLast(session.response) { it.isNotBlank() }
-        AnimatedVisibility(session.response.isNotBlank(), Modifier.align(Alignment.Start), enter = motion.enter(), exit = motion.exit()) {
-            SpeechBubble(
-                mine = false,
-                tail = Tail.TOP_START,
-                modifier = Modifier.padding(end = Dina.spacing.xxl, top = Dina.spacing.xs).widthIn(max = Dina.sizes.readable).animateContentSize(motion.spring(motion.smooth)),
-            ) {
-                Overline("Dina")
-                Text(response, Modifier.padding(top = Dina.spacing.xxs), style = Dina.type.bodyLarge, color = c.ink, maxLines = 6, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        val widget = rememberLast<ContextualWidget?>(liveWidget) { it != null }
-        AnimatedVisibility(liveWidget != null, enter = motion.enter(), exit = motion.exit()) {
-            if (widget != null) ContextualWidgetView(widget, state.world, Modifier.padding(top = Dina.spacing.l))
-        }
-        Spacer(Modifier.height(Dina.spacing.xxl))
     }
 }
 
-/** Waking up: what is loading now and how far along, with a shimmer so a long step still looks alive. */
 @Composable
 private fun LoadingCard(session: SessionState) {
     val c = Dina.colors
@@ -339,13 +423,12 @@ private fun LoadingCard(session: SessionState) {
     }
 }
 
-/** A warm card instead of red text: what failed in plain words, and a way out. */
 @Composable
 private fun ErrorCard(session: SessionState, onRetry: () -> Unit) {
     val c = Dina.colors
     DinaCard(Modifier.widthIn(max = Dina.sizes.readable), tone = CardTone.WARM) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SketchIcon(DinaIcon.SPARK, null, tint = c.onWarm, size = Dina.sizes.icon)
+            SketchIcon(DinaIcon.SPARK, null, tint = c.warm, size = Dina.sizes.icon)
             Overline(if (session.ready) "Un momento" else "Algo me lo impide", Modifier.padding(start = Dina.spacing.iconGap), color = c.onWarm)
         }
         Text(session.detail, Modifier.padding(top = Dina.spacing.s), style = Dina.type.body, color = c.onWarm)
@@ -356,26 +439,27 @@ private fun ErrorCard(session: SessionState, onRetry: () -> Unit) {
     }
 }
 
-// Non-breaking spaces keep each example's last word with the one before it.
 private val examples = listOf(
     "«Dina, pon un temporizador de 10 minutos»",
     "«Dina, ¿qué tengo en la lista?»",
     "«Dina, pon una alarma a las 7:30»",
 )
 
-/** Resting: a few things to try, so the empty half of the screen says something. */
 @Composable
-private fun IdleHint() {
+private fun IdleHint(modifier: Modifier = Modifier) {
     val c = Dina.colors
-    Column(
-        Modifier.widthIn(max = Dina.sizes.readable).fillMaxWidth()
-            .sketchBackground(c.surface.copy(alpha = 0.7f), c.line.copy(alpha = 0.7f), shadow = null, radius = Dina.shapes.cardRadius, seed = 140)
-            .padding(horizontal = Dina.spacing.cardX, vertical = Dina.spacing.cardY),
-    ) {
-        Overline("Prueba a decir", color = c.inkMuted)
+    GroupedCard(modifier.widthIn(max = Dina.sizes.readable)) {
+        Overline("Prueba a decir", Modifier.padding(horizontal = Dina.spacing.cardX, vertical = Dina.spacing.s), color = c.inkMuted)
         examples.forEachIndexed { index, example ->
-            Row(Modifier.padding(top = Dina.spacing.s).appear(delayMs = Dina.motion.stagger * (index + 1)), verticalAlignment = Alignment.Top) {
-                SketchIcon(DinaIcon.SPARK, null, Modifier.padding(top = Dina.spacing.xxs), tint = c.accent, size = Dina.sizes.iconSmall)
+            if (index > 0) SketchDivider(Modifier.padding(horizontal = Dina.spacing.cardX))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .appear(delayMs = Dina.motion.stagger * (index + 1))
+                    .padding(horizontal = Dina.spacing.cardX, vertical = Dina.spacing.s + Dina.spacing.xxs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SketchIcon(DinaIcon.SPARK, null, tint = c.accent, size = Dina.sizes.iconSmall)
                 Text(example, Modifier.padding(start = Dina.spacing.iconGap), style = Dina.type.body, color = c.ink)
             }
         }
@@ -383,7 +467,7 @@ private fun IdleHint() {
 }
 
 @Composable
-private fun ChatView(state: HomeUiState, audioLevel: State<Float>, onSend: (String) -> Boolean, onNewConversation: () -> Unit) {
+private fun ChatView(state: HomeUiState, audioLevel: State<Float>, onSend: (String) -> Boolean) {
     val c = Dina.colors
     val motion = Dina.motion
     val session = state.session
@@ -398,26 +482,20 @@ private fun ChatView(state: HomeUiState, audioLevel: State<Float>, onSend: (Stri
         if (rows > 0) listState.animateScrollToItem(rows - 1)
     }
     val submit = { if (draft.isNotBlank() && onSend(draft.trim())) draft = "" }
-    // Only what is worth saying: still loading, or something failed.
     val status = when {
         session.state == VoiceState.ERROR -> session.detail
         !session.ready -> session.detail
         else -> null
     }
     Column(Modifier.fillMaxSize().imePadding().padding(horizontal = Dina.spacing.gutter)) {
-        AnimatedVisibility(status != null || state.messages.isNotEmpty(), enter = motion.enter(), exit = motion.exit()) {
-            Row(Modifier.fillMaxWidth().padding(top = Dina.spacing.xs).heightIn(min = Dina.spacing.touch), verticalAlignment = Alignment.CenterVertically) {
-                val shownStatus = rememberLast(status) { it != null }
-                Box(Modifier.weight(1f)) {
-                    // Qualified: inside the row, the RowScope overload would shadow this one.
-                    androidx.compose.animation.AnimatedVisibility(status != null, enter = motion.enter(), exit = motion.exit()) {
-                        Caption(shownStatus.orEmpty(), color = if (session.state == VoiceState.ERROR) c.danger else c.inkMuted, maxLines = 2)
-                    }
-                }
-                AnimatedVisibility(state.messages.isNotEmpty(), enter = motion.enter(), exit = motion.exit()) {
-                    DinaButton("Nueva", onNewConversation, icon = DinaIcon.REFRESH, style = ButtonStyle.GHOST)
-                }
-            }
+        AnimatedVisibility(status != null, enter = motion.enter(), exit = motion.exit()) {
+            val shownStatus = rememberLast(status) { it != null }
+            Caption(
+                shownStatus.orEmpty(),
+                Modifier.padding(bottom = Dina.spacing.xs),
+                color = if (session.state == VoiceState.ERROR) c.danger else c.inkMuted,
+                maxLines = 2,
+            )
         }
         AnimatedContent(state.messages.isEmpty(), Modifier.weight(1f), transitionSpec = { riseBetween(motion) }, label = "chat") { empty ->
             if (empty) {
@@ -426,8 +504,8 @@ private fun ChatView(state: HomeUiState, audioLevel: State<Float>, onSend: (Stri
                 LazyColumn(
                     Modifier.fillMaxSize(),
                     state = listState,
-                    contentPadding = PaddingValues(top = Dina.spacing.xs, bottom = Dina.spacing.stack),
-                    verticalArrangement = Arrangement.spacedBy(Dina.spacing.stack),
+                    contentPadding = PaddingValues(top = Dina.spacing.xs, bottom = Dina.spacing.m),
+                    verticalArrangement = Arrangement.spacedBy(Dina.spacing.m),
                 ) {
                     val lastDina = state.messages.lastOrNull { it.role == MessageRole.DINA }?.id
                     items(state.messages, key = { it.id }) { message ->
@@ -440,7 +518,10 @@ private fun ChatView(state: HomeUiState, audioLevel: State<Float>, onSend: (Stri
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = Dina.spacing.s, bottom = Dina.spacing.m), verticalAlignment = Alignment.Bottom) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = Dina.spacing.s, bottom = Dina.spacing.m),
+            verticalAlignment = Alignment.Bottom,
+        ) {
             DinaTextField(
                 draft, { draft = it }, "Escribe a Dina…", Modifier.weight(1f),
                 singleLine = false,
@@ -464,19 +545,19 @@ private fun EmptyChat(session: SessionState, modifier: Modifier, onSuggestion: (
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Box(Modifier.size(Dina.sizes.characterSmall + Dina.spacing.xs), contentAlignment = Alignment.Center) {
-            Halo({ c.halo }, c.shadow, outline = null, modifier = Modifier.size(Dina.sizes.characterSmall - Dina.spacing.s))
+        Box(Modifier.size(Dina.sizes.characterSmall + Dina.spacing.m), contentAlignment = Alignment.Center) {
+            Halo({ c.halo }, c.shadow, outline = null, modifier = Modifier.size(Dina.sizes.characterSmall + 4.dp))
             DinaCharacter(if (session.ready) VoiceState.FOLLOW_UP else session.state, Modifier.size(Dina.sizes.characterSmall), describe = false, greeting = session.ready)
         }
-        Text("Escríbeme", Modifier.padding(top = Dina.spacing.s).semantics { heading() }, style = Dina.type.heading, color = c.ink, textAlign = TextAlign.Center)
+        Text("Escríbeme", Modifier.padding(top = Dina.spacing.xs).semantics { heading() }, style = Dina.type.heading, color = c.ink, textAlign = TextAlign.Center)
         Caption(
             "Lo mismo que por voz: alarmas, temporizadores, la compra y más.",
             Modifier.padding(top = Dina.spacing.xs, start = Dina.spacing.xl, end = Dina.spacing.xl),
             textAlign = TextAlign.Center,
         )
         Column(
-            Modifier.padding(top = Dina.spacing.l).widthIn(max = Dina.sizes.readable - Dina.spacing.xxl).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(Dina.spacing.stack),
+            Modifier.padding(top = Dina.spacing.l).widthIn(max = Dina.sizes.readable).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(Dina.spacing.s),
         ) {
             suggestions.forEachIndexed { index, text ->
                 val press = remember { MutableInteractionSource() }
@@ -486,24 +567,27 @@ private fun EmptyChat(session: SessionState, modifier: Modifier, onSuggestion: (
                         .appear(delayMs = Dina.motion.stagger * index)
                         .pressFeedback(press)
                         .graphicsLayer { alpha = if (enabled) 1f else 0.6f }
-                        .sketchBackground(c.surface, c.line, c.shadow, radius = Dina.shapes.bubbleRadius, seed = 70 + index)
+                        .clip(Dina.shapes.control)
+                        .background(c.surface, Dina.shapes.control)
+                        .border(Dina.sizes.stroke, c.line, Dina.shapes.control)
                         .clickable(press, indication = null, enabled = enabled, role = Role.Button) { onSuggestion(text) }
                         .heightIn(min = Dina.spacing.touch)
-                        .padding(horizontal = Dina.spacing.l - Dina.spacing.xxs),
+                        .padding(horizontal = Dina.spacing.l),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SketchIcon(DinaIcon.SPARK, null, tint = c.accent, size = Dina.sizes.iconSmall)
-                    Text(text, Modifier.padding(start = Dina.spacing.iconGap), style = Dina.type.bodyStrong, color = c.ink)
+                    Text(text, Modifier.padding(start = Dina.spacing.iconGap).weight(1f), style = Dina.type.bodyStrong, color = c.ink)
+                    SketchIcon(DinaIcon.CHEVRON_RIGHT, null, tint = c.inkMuted, size = Dina.sizes.iconSmall)
                 }
             }
         }
     }
 }
 
-/** Dina's small avatar on a soft disk. Only the live one animates; history stays still. */
+/** Dina's clean circular avatar; only the live one animates. */
 @Composable
 private fun Avatar(state: VoiceState, live: Boolean, audioLevel: State<Float>) {
-    Box(Modifier.size(Dina.sizes.avatar).background(Dina.colors.halo, Dina.shapes.pill), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(Dina.sizes.avatar).background(Dina.colors.halo.copy(alpha = 0.65f), Dina.shapes.pill), contentAlignment = Alignment.Center) {
         DinaCharacter(
             if (live) state else VoiceState.IDLE,
             Modifier.size(Dina.sizes.avatar),
@@ -521,7 +605,6 @@ private fun MessageItem(message: DinaMessage, state: HomeUiState, live: Boolean,
     val time = if (state.showTimestamps) {
         Instant.ofEpochMilli(message.timestampMs).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("H:mm"))
     } else null
-    // Dina's widgets start where her bubble does.
     val indent = Dina.sizes.avatar + Dina.spacing.s
     Column(modifier.fillMaxWidth()) {
         Row(
@@ -530,34 +613,36 @@ private fun MessageItem(message: DinaMessage, state: HomeUiState, live: Boolean,
             verticalAlignment = Alignment.Bottom,
         ) {
             if (!user) {
-                Box(Modifier.padding(bottom = Dina.spacing.m, end = Dina.spacing.s)) { Avatar(state.session.state, live, audioLevel) }
+                Box(Modifier.padding(end = Dina.spacing.s)) { Avatar(state.session.state, live, audioLevel) }
             } else {
                 Spacer(Modifier.width(Dina.spacing.xxl))
             }
             SpeechBubble(mine = user, tail = if (user) Tail.BOTTOM_END else Tail.BOTTOM_START, modifier = Modifier.weight(1f, fill = false)) {
-                Text(message.text, style = Dina.type.body, color = c.ink)
-                if (time != null) Caption(time, Modifier.padding(top = Dina.spacing.xs).align(if (user) Alignment.End else Alignment.Start))
+                Text(message.text, style = Dina.type.body)
+                if (time != null) Caption(
+                    time,
+                    Modifier.padding(top = Dina.spacing.xs).align(if (user) Alignment.End else Alignment.Start),
+                    color = if (user) c.onUserBubble.copy(alpha = 0.78f) else c.inkMuted,
+                )
             }
             if (!user) Spacer(Modifier.width(Dina.spacing.l))
         }
-        // The live widget goes under the bubble, aligned with it, so its controls have room.
         message.widget?.takeIf { it.kind != WidgetKind.VOLUME }?.let {
-            ContextualWidgetView(it, state.world, Modifier.padding(start = indent, top = Dina.spacing.s - Dina.spacing.xxs))
+            ContextualWidgetView(it, state.world, Modifier.padding(start = indent, top = Dina.spacing.s))
         }
     }
 }
 
-/** "Dina is writing": her thinking avatar and three bouncing dots. */
 @Composable
 private fun TypingRow(state: VoiceState, modifier: Modifier) {
     val c = Dina.colors
     val motion = Dina.motion
     val transition = rememberInfiniteTransition(label = "typing")
     val phase = transition.animateFloat(0f, 1f, infiniteRepeatable(tween(motion.loop)), label = "dots")
-    val lift = Dina.spacing.xs + Dina.spacing.xxs / 2
+    val lift = Dina.spacing.xs
     Row(modifier.fillMaxWidth().semantics { contentDescription = "Dina está pensando" }, verticalAlignment = Alignment.Bottom) {
-        Box(Modifier.padding(bottom = Dina.spacing.m, end = Dina.spacing.s)) {
-            Box(Modifier.size(Dina.sizes.avatar).background(c.halo, Dina.shapes.pill), contentAlignment = Alignment.Center) {
+        Box(Modifier.padding(end = Dina.spacing.s)) {
+            Box(Modifier.size(Dina.sizes.avatar).background(c.halo.copy(alpha = 0.65f), Dina.shapes.pill), contentAlignment = Alignment.Center) {
                 DinaCharacter(state, Modifier.size(Dina.sizes.avatar), describe = false)
             }
         }
@@ -572,8 +657,8 @@ private fun TypingRow(state: VoiceState, modifier: Modifier) {
                                     translationY = -lift.toPx() * (if (t < 0.4f) kotlin.math.sin(t / 0.4f * Math.PI).toFloat() else 0f)
                                 }
                             }
-                            .size(Dina.spacing.s)
-                            .background(c.accent, Dina.shapes.pill),
+                            .size(7.dp)
+                            .background(c.accent, CircleShape),
                     )
                 }
             }

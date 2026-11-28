@@ -1,10 +1,15 @@
 # Hoja de ruta
 
-**Versión actual: app 2.4.2 con Dina 4.5** (octubre de 2026), en dos ediciones: Dina (1.2B: RW2 v2.0 86,1 %,
+**Versión actual: app 2.4.5 con Dina 4.5** (noviembre de 2026), en dos ediciones: Dina (1.2B: RW2 v2.0 86,1 %,
 conversiones 95,3 %, Dina-Real 85,0 %) y Dina Lite (350M: 79,9 % y 79 %), las dos con 0 afirmaciones falsas.
 La 2.4 habla antes y sin huecos (voz recortada, guía solo en los primeros pasos, caché de audio); la 2.4.1
-corrige la carga de modelos y pule la interfaz; la 2.4.2 redibuja los personajes y sus animaciones. Lo hecho
+corrige la carga de modelos y pule la interfaz; la 2.4.2 redibuja los personajes y sus animaciones; la 2.4.4
+actualiza ONNX Runtime a 1.24.3 para el Galaxy S26 Ultra y la 2.4.5 pule estabilidad de voz, ciclo de vida y UI. Lo hecho
 hasta aquí está en [HISTORY.md](HISTORY.md).
+
+## Pendiente de la 2.4.4–2.4.5
+
+Comprobados en el Galaxy S26 Ultra la carga inicial sin cierres con ORT 1.24.3, los tiempos de Diagnóstico (`469–520 ms` en Lite, `856 ms` en 1.2B, `timestamp`) y el modo Texto/Audio HAL. Queda probar con voz humana la activación «Dina», el seguimiento (`FOLLOW_UP`) con el reconocimiento de Android y una notificación real al vencer alarma/temporizador.
 
 ## Pendiente de la 2.4.2
 

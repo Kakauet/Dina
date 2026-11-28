@@ -24,4 +24,17 @@ class PlaybackClockTest {
         assertEquals(4_294_967_295L, PlaybackClock.unwrap(-1))
         assertEquals(1_000.0, PlaybackClock.mixerRemainingMs(written = 4_294_967_296L + 44_100, headPosition = -1, sampleRate = 44_100), 0.1)
     }
+
+    @Test
+    fun staleTimestampsFromBeforeFlushAreRejected() {
+        val playStartedNs = 5_000_000_000L
+        val written = 44_100L
+        assertEquals(true, PlaybackClock.isFreshTimestamp(0L, playStartedNs, written, playStartedNs))
+        assertEquals(true, PlaybackClock.isFreshTimestamp(written, playStartedNs + 1_000_000L, written, playStartedNs))
+        // Pre-flush timestamp from the previous sentence is older than playStartedNs.
+        assertEquals(false, PlaybackClock.isFreshTimestamp(10_000L, playStartedNs - 1L, written, playStartedNs))
+        // Pre-flush frame count exceeding what was written now is rejected too.
+        assertEquals(false, PlaybackClock.isFreshTimestamp(written + 1L, playStartedNs + 1_000L, written, playStartedNs))
+        assertEquals(false, PlaybackClock.isFreshTimestamp(-1L, playStartedNs + 1_000L, written, playStartedNs))
+    }
 }

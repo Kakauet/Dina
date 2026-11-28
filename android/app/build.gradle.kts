@@ -1,9 +1,90 @@
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Properties
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// Moonshine 0.1.0 imports three stable ORT C symbols under the old ELF version name. Rebind
+// those imports and drop its bundled ORT so every model uses the fixed Microsoft runtime.
+abstract class RelinkMoonshine : DefaultTask() {
+    @get:Classpath abstract val sourceAar: ConfigurableFileCollection
+    @get:Input abstract val ortVersion: Property<String>
+    @get:OutputFile abstract val outputAar: RegularFileProperty
+
+    @TaskAction
+    fun relink() {
+        val output = outputAar.get().asFile
+        output.parentFile.mkdirs()
+        ZipFile(sourceAar.singleFile).use { source ->
+            val nativePath = "jni/arm64-v8a/libmoonshine.so"
+            check(source.getEntry(nativePath) != null) { "Missing ARM64 Moonshine library" }
+            ZipOutputStream(output.outputStream().buffered()).use { destination ->
+                for (entry in source.entries()) {
+                    if (entry.name.startsWith("jni/") && entry.name.endsWith("/libonnxruntime.so")) continue
+                    destination.putNextEntry(ZipEntry(entry.name))
+                    source.getInputStream(entry).use { input ->
+                        if (entry.name == nativePath) destination.write(rebindOrt(input.readBytes()))
+                        else input.copyTo(destination)
+                    }
+                    destination.closeEntry()
+                }
+            }
+        }
+    }
+
+    private fun rebindOrt(binary: ByteArray): ByteArray {
+        val elf = ByteBuffer.wrap(binary).order(ByteOrder.LITTLE_ENDIAN)
+        check(elf.getInt(0) == 0x464c457f && elf[4] == 2.toByte() && elf[5] == 1.toByte() && elf.getShort(18) == 183.toShort())
+        val sectionTable = elf.getLong(40).toInt()
+        val sectionSize = elf.getShort(58).toInt()
+        val sectionCount = elf.getShort(60).toInt()
+        val versionNeeds = (0 until sectionCount).map { sectionTable + it * sectionSize }
+            .single { elf.getInt(it + 4) == 0x6ffffffe } // SHT_GNU_verneed
+        val stringsSection = sectionTable + elf.getInt(versionNeeds + 40) * sectionSize
+        val strings = elf.getLong(stringsSection + 24).toInt()
+        fun name(offset: Int): String {
+            val start = strings + offset
+            val end = (start until binary.size).first { binary[it] == 0.toByte() }
+            return binary.decodeToString(start, end)
+        }
+
+        // Elf64_Verneed selects a library; its Elf64_Vernaux holds a name and the ELF hash of that name.
+        var need = elf.getLong(versionNeeds + 24).toInt()
+        while (name(elf.getInt(need + 4)) != "libonnxruntime.so") {
+            val next = elf.getInt(need + 12)
+            check(next > 0) { "Moonshine no longer imports ONNX Runtime" }
+            need += next
+        }
+        check(elf.getShort(need + 2) == 1.toShort())
+        val aux = need + elf.getInt(need + 8)
+        val nameOffset = elf.getInt(aux + 8)
+        val old = "VERS_1.23.0"
+        val updated = "VERS_${ortVersion.get()}"
+        check(name(nameOffset) == old && updated.length == old.length) { "Unexpected Moonshine ORT symbol version" }
+        updated.encodeToByteArray().copyInto(binary, strings + nameOffset)
+        var hash = 0
+        for (character in updated) {
+            hash = (hash shl 4) + character.code
+            hash = (hash xor ((hash and 0xf0000000.toInt()) ushr 24)) and 0x0fffffff
+        }
+        elf.putInt(aux, hash)
+        return binary
+    }
+}
+
+val onnxRuntimeVersion = "1.24.3"
+val moonshineAar by configurations.creating { isTransitive = false }
+val relinkMoonshine by tasks.registering(RelinkMoonshine::class) {
+    sourceAar.from(moonshineAar)
+    ortVersion.set(onnxRuntimeVersion)
+    outputAar.set(layout.buildDirectory.file("intermediates/dina/moonshine-voice.aar"))
 }
 
 // Release signing key: a properties file outside the repository (storeFile, storePassword, keyAlias,
@@ -25,8 +106,8 @@ android {
         applicationId = "com.kakauet.dina"
         minSdk = 34
         targetSdk = 36
-        versionCode = 18
-        versionName = "2.4.2"
+        versionCode = 22
+        versionName = "2.4.6"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -37,6 +118,7 @@ android {
                 cppFlags += listOf("-std=c++17", "-O3", "-fvisibility=hidden")
                 arguments += listOf(
                     "-DANDROID_STL=c++_shared",
+                    "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
                     "-DCMAKE_BUILD_TYPE=Release",
                     "-DBUILD_SHARED_LIBS=OFF",
                     "-DLLAMA_BUILD_TESTS=OFF",
@@ -55,7 +137,7 @@ android {
         }
     }
 
-    // Two editions from the same code: "full" (Dina 4.5 1.2B, the S24 Ultra and alike) and "lite" (Dina 4.5 350M, modest phones).
+    // Two editions from the same code: "full" (Dina 4.6 1.2B, the S24 Ultra and alike) and "lite" (Dina 4.6 350M, modest phones).
     // They install side by side (applicationId .lite) and share the release key. BuildConfig.LITE picks the brain (BrainRegistry).
     flavorDimensions += "edition"
     productFlavors {
@@ -118,9 +200,6 @@ android {
 
     packaging {
         jniLibs.useLegacyPackaging = false
-        // Moonshine ships ORT 1.23 with its custom STT/TTS operators. Keep that runtime;
-        // onnxruntime-android contributes the Java API used by the Dina wake-word graphs.
-        jniLibs.pickFirsts += "**/libonnxruntime.so"
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}")
     }
 
@@ -207,18 +286,23 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
-    implementation("ai.moonshine:moonshine-voice:0.1.0")
-    // Moonshine 0.1.0 embeds its custom ONNX Runtime core at ABI 1.23.0.
-    // The Java JNI must match that exact ABI or OrtEnvironment fails during static init.
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.23.0")
+    moonshineAar("ai.moonshine:moonshine-voice:0.1.0@aar")
+    implementation(files(relinkMoonshine.flatMap { it.outputAar }))
+    // Runtime dependencies from Moonshine's POM, since the adjusted AAR is a file dependency.
+    runtimeOnly("androidx.appcompat:appcompat:1.6.1")
+    runtimeOnly("com.google.android.material:material:1.10.0")
+    runtimeOnly("com.squareup.okhttp3:okhttp:4.12.0")
+    runtimeOnly("androidx.work:work-runtime:2.9.1")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:$onnxRuntimeVersion")
     testImplementation("junit:junit:4.13.2")
     // Desktop ONNX Runtime (same version) so `.\dev.ps1 latency` runs Supertonic on the PC.
-    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.23.0")
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:$onnxRuntimeVersion")
     // Real org.json for JVM tests (android.jar only ships stubs).
     testImplementation("org.json:json:20250517")
     // Screenshot tests: Robolectric native graphics + Roborazzi. SDK 35+ sandboxes need JDK 21, so they run on SDK 34.

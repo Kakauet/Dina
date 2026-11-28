@@ -138,6 +138,7 @@ data class WakeDiagnosticEvent(
     val confidence: Float,
     val detected: Boolean,
     val threshold: Float,
+    val label: String? = null,
 )
 
 /**

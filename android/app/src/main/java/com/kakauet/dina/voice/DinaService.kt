@@ -69,6 +69,7 @@ class DinaService : Service() {
     private var initializingMoonshine: Boolean? = null
     /** What the loaded voice was built with: a different choice, thread count or provider reloads it. */
     private var loadedVoice: Triple<VoiceChoice, Int, OrtProvider>? = null
+    private var initializingVoice: Triple<VoiceChoice, Int, OrtProvider>? = null
     @Volatile private var voiceEnabled = true
     @Volatile private var appVisible = true
     private var benchmarkPending = false
@@ -104,8 +105,8 @@ class DinaService : Service() {
                 pipeline?.stopListening()
                 controller.newConversation()
                 if (ready) {
-                    store.setState(VoiceState.IDLE)
-                    if (mayListen() && !settings.moonshineStt) pipeline?.startListening()
+                    store.setState(VoiceState.IDLE, idleDetail())
+                    if (mayListen()) pipeline?.startListening()
                 }
             }
             ACTION_PAUSE_VOICE -> {
@@ -117,8 +118,8 @@ class DinaService : Service() {
             ACTION_RESUME_VOICE -> {
                 voiceEnabled = true
                 if (ready) {
-                    pipeline?.startListening()
                     store.setState(VoiceState.IDLE)
+                    if (mayListen()) pipeline?.startListening()
                 }
                 updateNotification()
             }
@@ -134,7 +135,7 @@ class DinaService : Service() {
                     pipeline?.stopListening()
                     stopSelf()
                 } else {
-                    if (ready && settings.dinaActive) pipeline?.startListening()
+                    if (ready && mayListen()) pipeline?.startListening()
                     updateWakeLock()
                 }
             }
@@ -146,12 +147,14 @@ class DinaService : Service() {
 
     private fun onSettingsChanged() {
         val desiredMoonshine = settings.moonshineStt
+        val desiredVoice = voiceSettings()
         // Applied in place: Supertonic's steps and llama.cpp's threads.
         (voice as? SupertonicVoice)?.steps = settings.supertonicSteps
         llm?.setThreads(settings.llmThreads)
         val modelsChanged = loadedMoonshine != desiredMoonshine ||
             (initializingMoonshine != null && initializingMoonshine != desiredMoonshine) ||
-            (ready && loadedVoice != voiceSettings())
+            (ready && loadedVoice != desiredVoice) ||
+            (initializingVoice != null && initializingVoice != desiredVoice)
         if (modelsChanged) {
             reload()
         } else if (!settings.dinaActive) {
@@ -166,14 +169,18 @@ class DinaService : Service() {
 
     private fun mayListen() = voiceEnabled && settings.dinaActive && (appVisible || settings.backgroundListening)
 
+    private fun idleDetail() = if (voiceEnabled) VoiceState.IDLE.label else ConversationController.TEXT_IDLE
+
     private fun voiceSettings() = Triple(settings.voice, settings.voiceThreads, settings.voiceProvider)
 
     /** Stops listening and loads the models again, after any load in progress has ended (see [SerialLoads]). */
     private fun reload() {
         pipeline?.stopListening()
         val useMoonshine = settings.moonshineStt
+        val targetVoice = voiceSettings()
         initializingMoonshine = useMoonshine
-        loads.launch(Dispatchers.Main) { initialize(useMoonshine) }
+        initializingVoice = targetVoice
+        loads.launch(Dispatchers.Main) { initialize(useMoonshine, targetVoice) }
     }
 
     /**
@@ -181,7 +188,7 @@ class DinaService : Service() {
      * load on IO. What it creates is owned by [LoadedResources] until it is published in one step
      * (no suspension in between), so a cancelled or failed load closes it all.
      */
-    private suspend fun initialize(useMoonshine: Boolean) {
+    private suspend fun initialize(useMoonshine: Boolean, targetVoice: Triple<VoiceChoice, Int, OrtProvider>) {
         var stage = "preparar el almacenamiento"
         val spec = graph.brainSpec
         val created = LoadedResources()
@@ -190,7 +197,7 @@ class DinaService : Service() {
             store.setLoading(LoadStage.STORAGE, "Comprobando el almacenamiento…")
             closeOffMain(detachModels())
             stage = "copiar los modelos locales"
-            val (choice, voiceThreads, provider) = voiceSettings()
+            val (choice, voiceThreads, provider) = targetVoice
             val files = withContext(Dispatchers.IO) {
                 ModelInstaller(this@DinaService).install(spec.model, spec.displayName, includeMoonshine = useMoonshine, voice = choice) { detail, done ->
                     store.setLoading(LoadStage.COPY, detail, done)
@@ -232,8 +239,9 @@ class DinaService : Service() {
             pipeline = VoicePipeline(this, settings, store, controller, loadedStt, finishedVoice, loadedWake, scope, ::mayListen)
             loadedMoonshine = useMoonshine
             initializingMoonshine = null
-            loadedVoice = Triple(choice, voiceThreads, provider)
-            store.updateSession { it.copy(state = VoiceState.IDLE, detail = VoiceState.IDLE.label, ready = true, loadProgress = 1f) }
+            initializingVoice = null
+            loadedVoice = targetVoice
+            store.updateSession { it.copy(state = VoiceState.IDLE, detail = idleDetail(), ready = true, loadProgress = 1f) }
             val modelLoadMs = (System.nanoTime() - loadStart) / 1_000_000.0
             // Off the main thread: Debug.getMemoryInfo reads /proc/<pid>/smaps.
             scope.launch {
@@ -263,6 +271,7 @@ class DinaService : Service() {
             closeOffMain(created)
             closeOffMain(detachModels())
             initializingMoonshine = null
+            initializingVoice = null
             val reason = error.message?.lineSequence()?.firstOrNull()?.take(140).orEmpty()
             Log.e(TAG, "Fallo al $stage", error)
             store.updateSession {
@@ -283,6 +292,12 @@ class DinaService : Service() {
             while (next != null) {
                 controller.runTurn(next, TurnOrigin.TEXT)
                 next = synchronized(pendingText) { pendingText.removeFirstOrNull() }
+            }
+            withContext(Dispatchers.Main) {
+                if (ready && !controller.isBusy && pipeline?.isTurnActive != true) {
+                    store.setState(VoiceState.IDLE, idleDetail())
+                    if (mayListen()) pipeline?.startListening()
+                }
             }
         }
     }

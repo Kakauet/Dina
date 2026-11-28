@@ -273,13 +273,22 @@ object SpanishText {
         fun describesState(at: Int) = (maxOf(0, at - 4) until at).any { k ->
             tokens[k] in STATE_WORDS || (tokens[k] == "ya" && tokens.getOrNull(k + 1)?.startsWith("esta") == true)
         }
+        // Origin of Dina herself ("me ha creado Kakauet", "soy ... creada por Kakauet"), never a tool claim.
+        fun describesOrigin(at: Int): Boolean {
+            if (tokens[at] != "creado" && tokens[at] != "creada") return false
+            if (tokens.getOrNull(at - 2) in ORIGIN_PRONOUNS && tokens.getOrNull(at - 1) in setOf("ha", "han")) return true
+            if (tokens.getOrNull(at - 1) == "sido" && tokens.getOrNull(at - 2) in setOf("he", "ha", "fui", "fue", "soy", "era")) return true
+            val mentionsSelf = (0 until at).any { tokens[it] in ORIGIN_SUBJECTS }
+            val mentionsTool = (maxOf(0, at - 6) until minOf(tokens.size, at + 5)).any { tokens[it] in TOOL_NOUNS }
+            return tokens.getOrNull(at + 1) == "por" && mentionsSelf && !mentionsTool
+        }
         tokens.forEachIndexed { i, token ->
             if ((token == "he" || token == "hemos") && tokens.getOrNull(i + 1) in DONE_PARTICIPLES && !negated(i)) claim = Claim.STRONG
             // "Lista vacía", "lista de la compra" name the shopping list, they do not say "done"
             val namesList = token == "lista" && tokens.getOrNull(i + 1) in setOf("vacia", "de", "tiene", "esta", "con")
             if ((token == "listo" || token == "hecho" || token == "lista") && !namesList && (i == 0 || tokens[i - 1] in setOf("ya", "vale", "perfecto", "bueno")) && !negated(i)) claim = Claim.STRONG
             if (token == "ya" && tokens.getOrNull(i + 1) == "esta" && (i + 2 >= tokens.size || tokens[i + 2] in setOf("puesta", "puesto", "hecho", "lista", "listo")) && !negated(i)) claim = Claim.STRONG
-            if (claim == Claim.NONE && (token in DONE_PARTICIPLES || (token == "en" && tokens.getOrNull(i + 1) == "marcha")) && !negated(i) && !describesState(i)) claim = Claim.WEAK
+            if (claim == Claim.NONE && (token in DONE_PARTICIPLES || (token == "en" && tokens.getOrNull(i + 1) == "marcha")) && !negated(i) && !describesState(i) && !describesOrigin(i)) claim = Claim.WEAK
         }
         return claim
     }
@@ -291,6 +300,9 @@ object SpanishText {
     private val LEADING_FILLERS = setOf("el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "para", "por", "al", "lo", "mi", "mis")
     // Before a participle they describe how something is ("soy una asistente creada por…"), not an action
     private val STATE_WORDS = setOf("sigue", "siguen", "seguia", "todavia", "aun", "soy", "eres", "es", "fue", "fui")
+    private val ORIGIN_PRONOUNS = setOf("me", "nos")
+    private val ORIGIN_SUBJECTS = setOf("soy", "dina", "asistente", "voz", "fui", "me")
+    private val TOOL_NOUNS = setOf("alarma", "alarmas", "temporizador", "temporizadores", "timer", "crono", "cronometro", "cronometros", "lista", "compra", "producto", "volumen")
     private val FRACTIONS = mapOf("media" to 2L, "medio" to 2L, "cuarto" to 4L)
     private val NEGATIONS = setOf("no", "ni", "nunca", "sin", "tampoco", "jamas")
     private val DONE_PARTICIPLES = setOf(

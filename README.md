@@ -3,7 +3,7 @@
 *Offline Spanish voice assistant for Android. A LoRA fine-tune of LFM2.5 (1.2B or 350M, llama.cpp)
 maps each utterance to typed actions; a deterministic Kotlin engine resolves references, executes
 them and builds every spoken fact from the real result. The app has no internet permission.
-Dina 4.5 scores 86.1 % on a 432-episode benchmark and 85 % on a blind test, with zero false claims.
+Dina 4.6 scores 92.1 % on a 432-episode benchmark and 92 % on a blind test, with zero false claims.
 The rest of this README is in Spanish.*
 
 Asistente de voz en español para Android que se ejecuta íntegramente en el dispositivo: wake word,
@@ -55,7 +55,7 @@ temporizadores y lista.
 
 El diseño separa interpretación y ejecución:
 
-- **LLM.** Dina 4.5 (LFM2.5 de Liquid AI con LoRA, GGUF en llama.cpp) traduce la frase a
+- **LLM.** Dina 4.6 (LFM2.5 de Liquid AI con LoRA, GGUF en llama.cpp) traduce la frase a
   operaciones de un contrato compacto, una por línea ([docs/contrato.md](docs/contrato.md)). La
   decodificación está restringida por una gramática GBNF generada a partir de la tabla de
   operaciones. El prompt incluye el estado visible (hora, alarmas, temporizadores, lista, turno
@@ -100,31 +100,30 @@ Intervalos de Wilson al 95 % entre corchetes; comparaciones entre modelos con Mc
 
 ## Resultados
 
-<p align="center"><img src="docs/img/evolucion.svg" width="820" alt="Gráfica: RW2 y Dina-Real por modelo, de 35,6 % (Dina 2) a 86,1 % y 85,0 % (Dina 4.5 1.2B, apps 2.3 y 2.4) y 79,9 % y 79,0 % (Dina 4.5 350M, Dina Lite)"></p>
+<p align="center"><img src="docs/img/evolucion.svg" width="820" alt="Gráfica: RW2 y Dina-Real por modelo, de 35,6 % (Dina 2) a 92,1 % y 92,0 % (Dina 4.6 1.2B, Dina 2.4.6) y 88,2 % y 88,0 % (Dina 4.6 350M, Dina Lite 2.4.6)"></p>
 
-Sobre el mismo LFM2.5-1.2B, la mejora viene de dos cambios: sustituir las llamadas JSON por el
-contrato y el motor de diálogo (RW2 de 56 a 70) y entrenar con datos dirigidos a los fallos (de 70 a
-86). Dina-Real sube en proporción (+11 puntos frente a +13,6), lo que indica que no hay sobreajuste
-al conjunto de desarrollo.
+Sobre el mismo LFM2.5-1.2B, la mejora viene de sustituir las llamadas JSON por el contrato y el
+motor de diálogo (RW2 de 56 a 70) y entrenar con datos dirigidos a los fallos (de 70 a 86 en 4.5, y
+a 92,1 % en 4.6 con 14.207 ejemplos). Dina-Real sube en proporción (74 → 85 → 92 %), lo que indica
+que no hay sobreajuste al conjunto de desarrollo.
 
-| Medida | Dina 4 | **Dina 4.5 1.2B** | Dina 4.5 350M |
+| Medida | Dina 4.5 1.2B | **Dina 4.6 1.2B** | Dina 4.6 350M |
 |---|---:|---:|---:|
-| RW2 v2.0 (432) | 72,5 % [68,1–76,5] | **86,1 % [82,5–89,1]** | 79,9 % [75,8–83,4] |
-| RW2 v2.1 (496) | 64,3 % [60,0–68,4] | **87,3 % [84,1–89,9]** | 81,5 % [77,8–84,6] |
-| Conversiones (64) | 9,4 % [4,4–19,0] | **95,3 % [87,1–98,4]** | 92,2 % [83,0–96,6] |
-| Dina-Real (100) | 74,0 % [64,6–81,6]¹ | **85,0 % [76,7–90,7]** | 79,0 % [70,0–85,8] |
-| Pregunta cuando falta un dato | 78,9 % | **94,9 %** | 93,9 % |
-| Cambia algo que no debía | 8,5 % | **3,0 %** | 4,0 % |
-| Afirmaciones falsas | 0 / 654 turnos | **0 / 678** | 0 / 676 |
+| RW2 v2.0 (432) | 86,1 % [82,5–89,1] | **92,1 % [89,2–94,3]** | 88,2 % [84,8–90,9] |
+| RW2 v2.1 (496) | 87,3 % [84,1–89,9] | **92,9 % [90,3–94,9]** | 88,9 % [85,8–91,4] |
+| Conversiones (64) | 95,3 % [87,1–98,4] | **98,4 % [91,7–99,7]** | 93,8 % [85,0–97,5] |
+| Dina-Real (100) | 85,0 % [76,7–90,7] | **92,0 % [85,0–95,9]** | 88,0 % [80,2–93,0] |
+| Pregunta cuando falta un dato | 94,9 % | **97,9 %** | 95,8 % |
+| Cambia algo que no debía | 3,0 % | **1,0 %** | 2,0 % |
+| Afirmaciones falsas | 0 / 678 turnos | **0 / 683** | 0 / 681 |
 
-Dina 4 medido con el motor de la 2.3 para aislar el modelo. ¹ Motor de la app 2.2.
+<p align="center"><img src="docs/img/categorias.svg" width="820" alt="Gráfica: RW2 v2.1 por categoría, Dina 4.5 frente a Dina 4.6 1.2B y 350M; total 87,3 → 92,9 %, interrupciones 69,4 → 86,1 %, fuera de alcance 89,7 → 100,0 %"></p>
 
-<p align="center"><img src="docs/img/categorias.svg" width="820" alt="Gráfica: RW2 v2.1 por categoría, Dina 4 frente a Dina 4.5 1.2B y 350M; conversiones 9,4 → 95,3 %, referencias 59,1 → 86,4 %, correcciones 57,5 → 82,5 %"></p>
-
-Mejoras significativas en conversiones, referencias y correcciones; ninguna categoría empeora de
-forma significativa. Los puntos débiles son retomar tareas tras una interrupción (69 %) y la
-multiacción (78 %). Fuera de alcance baja de 94,9 a 89,7 % (p = 0,63) por falta de ejemplos de
-rechazo en los datos nuevos.
+Con el lote `refuerzo46` (+6.471 ejemplos de cuatro familias) el total sube de 87,3 a 92,9 %
+(McNemar pareado, p = 0,0005), y ninguna categoría empeora de forma significativa. Fuera de alcance
+y consultas llegan al 100 %, y las mayores subidas son interrupciones (69,4 → 86,1 %), errores
+(84,6 → 94,9 %) y ambigüedad (82,5 → 92,5 %). En el 350M de Dina Lite, LoRA r=32 sube de 81,5 a
+88,9 % (p &lt; 0,0001).
 
 <p align="center"><img src="docs/img/latencia.svg" width="820" alt="Gráfica: del fin de la frase a oír la voz, ≈2,96 s sin optimizar, ≈1,68 s en Dina 2.3, 0,88 s en Dina 2.4 (0,58 s con la voz rápida) y 0,49 s en Dina Lite"></p>
 
@@ -151,7 +150,9 @@ verificado en el móvil** (Ajustes › Diagnóstico). Detalle en
 | Dina 4 1.2B, sin prefill anticipado | Q4_K_M | 2.967 ejemplos | 70,8 % | 74,0 % | 0,69 s |
 | Dina 4 1.2B (app 2.2–2.2.2) | Q4_K_M | 2.967 ejemplos | 70,1 % | 74,0 % | 0,28 s |
 | Dina 4.5 350M (Dina Lite 2.4) | Q8_0 | 7.736 ejemplos | 79,9 % | 79,0 % | 0,14 s |
-| **Dina 4.5 1.2B (app 2.3 y Dina 2.4)** | Q4_K_M | 7.736 ejemplos | **86,1 %** | **85,0 %** | **0,29 s** |
+| Dina 4.5 1.2B (app 2.3 y Dina 2.4) | Q4_K_M | 7.736 ejemplos | 86,1 % | 85,0 % | 0,29 s |
+| Dina 4.6 350M (Dina Lite 2.4.6) | Q8_0 | 14.207 ejemplos | 88,2 % | 88,0 % | 0,14 s |
+| **Dina 4.6 1.2B (Dina 2.4.6)** | Q4_K_M | 14.207 ejemplos | **92,1 %** | **92,0 %** | **0,28 s** |
 
 Latencia: mediana por turno en PC (6 hilos), de la transcripción a las acciones. Dina 2, 2.5 y 3
 generan llamadas JSON y redactan la respuesta; Dina 4 y 4.5 generan operaciones del contrato.
@@ -167,8 +168,8 @@ Dos ediciones del mismo código; solo cambian el modelo y algunos valores por de
 
 | Edición | APK | LLM | Pesos cargados | RW2 / Dina-Real | TTS |
 |---|---|---|---:|---:|---|
-| **Dina** | `Dina-2.4.apk` (1,04 GB) | Dina 4.5 1.2B Q4_K_M (731 MB) | 836 MB | 86,1 % / 85 % | Natural (8 pasos) o Rápida (4) |
-| **Dina Lite** | `Dina-Lite-2.4.apk` (0,68 GB) | Dina 4.5 350M Q8_0 (379 MB) | 485 MB | 79,9 % / 79 % | 4 pasos |
+| **Dina** | `Dina-2.4.6.apk` (~1 GB) | Dina 4.6 1.2B Q4_K_M (731 MB) | 836 MB | 92,1 % / 92 % | Natural (8 pasos) o Rápida (4) |
+| **Dina Lite** | `Dina-Lite-2.4.6.apk` (~0,65 GB) | Dina 4.6 350M Q8_0 (379 MB) | 485 MB | 88,2 % / 88 % | 4 pasos |
 
 Requisitos: Android 14 o superior, arm64, ~2,2 GB libres (1,4 GB para Lite) entre APK y copia de
 los modelos. Solo Dina se ha probado en un dispositivo (S24 Ultra); las cifras de Lite son del PC.
@@ -207,7 +208,8 @@ APK de release con modelos (colocados en `models/` según [models/README.md](mod
 
 ```powershell
 .\dev.ps1 keystore               # una vez: clave de firma en %USERPROFILE%\.dina\
-.\dev.ps1 apk                    # -> dist\Dina-2.4.2.apk y dist\Dina-Lite-2.4.2.apk
+.\dev.ps1 apk                    # -> dist\Dina-2.4.6.apk y dist\Dina-Lite-2.4.6.apk
+.\dev.ps1 install release        # instala la APK firmada por USB; `install lite release` para Dina Lite
 ```
 
 Las actualizaciones deben firmarse con la misma clave: guarda una copia de `%USERPROFILE%\.dina\`.
@@ -227,7 +229,7 @@ Desarrollo con el móvil por USB (APK de depuración sin modelos):
 ## Modelos
 
 No están en el repositorio; [models/README.md](models/README.md) indica el origen de cada uno. El
-modelo Dina 4.5 y la cabeza del wake word se publican en la *release*; Supertonic 3, Piper, Moonshine
+modelo Dina 4.6 y la cabeza del wake word se publican en la *release*; Supertonic 3, Piper, Moonshine
 y openWakeWord se descargan de sus autores. **Varios tienen licencias no comerciales o con
 condiciones**: ver [THIRD_PARTY.md](THIRD_PARTY.md).
 
@@ -245,7 +247,7 @@ condiciones**: ver [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Estado
 
-Versión 2.4.2 (octubre de 2026). Pendiente: interrupciones, multiacción, números en palabras y
+Versión 2.4.6 (noviembre de 2026). Pendiente: interrupciones, multiacción, números en palabras y
 peticiones imposibles parecidas a las posibles; ver [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Licencia

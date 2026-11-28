@@ -4,13 +4,13 @@ only the relevant errors on failure (full Gradle log: android/build/dev-last.log
 
   .\dev.ps1 test           JVM unit tests -> "OK <n> tests" or the failing tests (the full edition; lite shares the code)
   .\dev.ps1 check          compile Kotlin only (fastest feedback)
-  .\dev.ps1 build [lite]   debug APK without models (~86 MB); editions: full (default, Dina 4.5 1.2B) and lite (350M)
-  .\dev.ps1 install [lite] build + install debug APK on the connected phone
+  .\dev.ps1 build [lite]   debug APK without models (~86 MB); editions: full (default, Dina 4.6 1.2B) and lite (Dina 4.6 350M)
+  .\dev.ps1 install [lite] [release] install a debug build or the packaged release APK on the phone
   .\dev.ps1 push-models [lite]  copy models to the phone once (needed by debug APKs)
   .\dev.ps1 tts-models [dq8|nbits8]  prepare Supertonic for the app (8-bit, 1x1 as MatMul, guidance split) -> models\tts\supertonic3
   .\dev.ps1 wake-synthesize | wake-train | wake-calibrate | wake-eval  detector tools (scripts\wakeword)
   .\dev.ps1 run [lite]     open the app on the phone
-  .\dev.ps1 logs [-Lines N] recent Dina logs and crashes from the phone
+  .\dev.ps1 logs [lite] [-Lines N] recent logs, native crashes and process exits from the phone
   .\dev.ps1 llm-bench      PC benchmark of the LLM path with the real model
   .\dev.ps1 keystore       create the release signing key once -> ~\.dina\ (back that folder up)
   .\dev.ps1 apk [full|lite]  release APKs with models, signed with that key -> dist\Dina-<version>.apk and dist\Dina-Lite-<version>.apk
@@ -34,8 +34,8 @@ $ErrorActionPreference = "Stop"
 $Root = $PSScriptRoot
 $Android = Join-Path $Root "android"
 $Log = Join-Path $Android "build\dev-last.log"
-# Editions (Gradle product flavors): full = Dina 4.5 1.2B, lite = Dina 4.5 350M (applicationId .lite). A word "lite" or
-# "full" among the arguments selects one for build, install, run, push-models and apk.
+# Editions (Gradle product flavors): full = Dina 4.6 1.2B, lite = Dina 4.6 350M (applicationId .lite). A word "lite" or
+# "full" among the arguments selects one for build, install, run, logs, push-models and apk.
 $Variant = if ($Rest -contains "lite") { "lite" } else { "full" }
 $VariantGiven = ($Rest -contains "lite") -or ($Rest -contains "full")
 $Cap = (Get-Culture).TextInfo.ToTitleCase($Variant)
@@ -114,6 +114,27 @@ function Get-Apk([switch]$Release, [string]$Edition = $Variant) {
     return $apk
 }
 
+function Get-ApkModelProblem([string]$Apk, [psobject]$Model) {
+    $asset = "assets/$($Model.Asset)"
+    $archive = [IO.Compression.ZipFile]::OpenRead($Apk)
+    try {
+        $models = @($archive.Entries | Where-Object { $_.FullName -clike "assets/models/llm/*.gguf" })
+        $entry = $archive.GetEntry($asset)
+        if (-not $entry -or $models.Count -ne 1) {
+            return "expected only $asset in the APK; found [$($models.FullName -join ', ')]"
+        }
+        if ($entry.Length -ne $Model.Bytes) {
+            return "$asset has $($entry.Length) bytes; expected $($Model.Bytes)"
+        }
+        $stream = $entry.Open()
+        try {
+            if ((Get-FileHash -InputStream $stream -Algorithm SHA256).Hash -ne $Model.Sha256) {
+                return "$asset SHA-256 differs from the staged GGUF"
+            }
+        } finally { $stream.Dispose() }
+    } finally { $archive.Dispose() }
+}
+
 function Assert-Device {
     if (-not (Test-Path $Adb)) { Fail "adb not found at $Adb" }
     $devices = & $Adb devices | Select-Object -Skip 1 | Where-Object { $_ -match '\tdevice$' }
@@ -135,6 +156,26 @@ function Build-Native([string]$Target) {
     $ErrorActionPreference = $previous
     if ($code -ne 0) { Fail "$Target build (log: android/build/dev-last.log)" }
     return $buildDir
+}
+
+function Build-Quantize {
+    $toolsDir = Join-Path $Android "build\llama-tools"
+    $quantize = Join-Path $toolsDir "bin\llama-quantize.exe"
+    if (Test-Path $quantize) { return $quantize }
+    $cmakeBin = Get-ChildItem (Join-Path $env:ANDROID_HOME "cmake") -Directory | Sort-Object Name -Descending | Select-Object -First 1
+    $env:PATH = "$(Join-Path $cmakeBin.FullName 'bin');$W64\bin;$env:PATH"
+    New-Item -ItemType Directory -Force -Path (Split-Path $Log) | Out-Null
+    $previous = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    if (-not (Test-Path (Join-Path $toolsDir "build.ninja"))) {
+        cmake -S (Join-Path $Android "third_party\llama.cpp") -B $toolsDir -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF `
+            -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TOOLS=ON -DLLAMA_CURL=OFF -DBUILD_SHARED_LIBS=OFF -DGGML_OPENMP=OFF *> $Log
+    }
+    cmake --build $toolsDir --target llama-quantize *>> $Log
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    if ($code -ne 0 -or -not (Test-Path $quantize)) { Fail "llama-quantize build (log: android/build/dev-last.log)" }
+    return $quantize
 }
 
 # Release signing key (read by android\app\build.gradle.kts): DINA_SIGNING or ~\.dina\release.properties.
@@ -168,29 +209,54 @@ switch ($Command) {
     }
     "install" {
         Assert-Device
-        Invoke-Gradle @(":app:assemble${Cap}Debug")
-        $output = & $Adb install -r (Get-Apk) 2>&1
-        if ($LASTEXITCODE -ne 0) { Fail ($output | Select-Object -Last 3 | Out-String).Trim() }
-        Write-Host "OK installed $Variant debug build (models: .\dev.ps1 push-models $Variant)"
+        $previous = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+        try {
+            if ($Rest -contains "release") {
+                $distName = if ($Variant -eq "lite") { "Dina-Lite" } else { "Dina" }
+                $releaseApk = Join-Path $Root "dist\$distName-$(Get-VersionName).apk"
+                if (-not (Test-Path -LiteralPath $releaseApk)) { Fail "no release APK; run .\dev.ps1 apk $Variant" }
+                $output = & $Adb install -r $releaseApk 2>&1
+                if ($LASTEXITCODE -ne 0) { Fail ($output | Select-Object -Last 3 | Out-String).Trim() }
+                Write-Host "OK installed $Variant release build"
+                break
+            }
+            Invoke-Gradle @(":app:assemble${Cap}Debug")
+            $output = & $Adb install -r (Get-Apk) 2>&1
+            if ($LASTEXITCODE -ne 0) { Fail ($output | Select-Object -Last 3 | Out-String).Trim() }
+            Write-Host "OK installed $Variant debug build (models: .\dev.ps1 push-models $Variant)"
+        } finally { $ErrorActionPreference = $previous }
     }
     "push-models" {
         Assert-Device
         & (Join-Path $Root "scripts\models\prepare-models.ps1") -Variant $Variant | Out-Null
         $assetRoot = Join-Path $Android "model-assets\$Variant"
         $pushed = 0; $skipped = 0
-        Get-ChildItem $assetRoot -Recurse -File | Where-Object { $_.Name -ne "manifest.json" } | ForEach-Object {
-            $relative = $_.FullName.Substring($assetRoot.Length + 1).Replace('\', '/') -replace '^models/', ''
-            $remote = "$RemoteModels/$relative"
-            $size = "$(& $Adb shell "stat -c %s '$remote' 2>/dev/null")".Trim()
-            # A retrained wake head keeps its name and its length: always copy it.
-            $isWakeHead = $relative -eq 'wake/dina_wakeword_head.onnx'
-            if ($size -eq [string]$_.Length -and -not $isWakeHead) { $skipped++; return }
-            $remoteDir = $remote.Substring(0, $remote.LastIndexOf('/'))
-            & $Adb shell "mkdir -p '$remoteDir'" | Out-Null
-            $output = & $Adb push $_.FullName $remote 2>&1
-            if ($LASTEXITCODE -ne 0) { Fail "push $relative`: $(($output | Select-Object -Last 1))" }
-            $pushed++
-        }
+        $previous = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+        try {
+            & $Adb shell "run-as $Package true 2>/dev/null" | Out-Null
+            $hasRunAs = ($LASTEXITCODE -eq 0)
+            # Android 17+ blocks untrusted_app from traversing shell-owned Android/data/<pkg>/files/models dirs.
+            if ($hasRunAs -and "$(& $Adb shell "stat -c %U '$RemoteModels' 2>/dev/null")".Trim() -eq "shell") {
+                & $Adb shell "rm -rf '$RemoteModels'" | Out-Null
+            }
+            Get-ChildItem $assetRoot -Recurse -File | Where-Object { $_.Name -ne "manifest.json" } | ForEach-Object {
+                $relative = $_.FullName.Substring($assetRoot.Length + 1).Replace('\', '/') -replace '^models/', ''
+                $remote = "$RemoteModels/$relative"
+                $size = "$(& $Adb shell "stat -c %s '$remote' 2>/dev/null")".Trim()
+                # A retrained wake head keeps its name and its length: always copy it.
+                $isWakeHead = $relative -eq 'wake/dina_wakeword_head.onnx'
+                if ($size -eq [string]$_.Length -and -not $isWakeHead) { $skipped++; return }
+                $remoteDir = $remote.Substring(0, $remote.LastIndexOf('/'))
+                if ($hasRunAs) {
+                    & $Adb shell "run-as $Package mkdir -p '$remoteDir' 2>/dev/null || mkdir -p '$remoteDir'" | Out-Null
+                } else {
+                    & $Adb shell "mkdir -p '$remoteDir'" | Out-Null
+                }
+                $output = & $Adb push $_.FullName $remote 2>&1
+                if ($LASTEXITCODE -ne 0) { Fail "push $relative`: $(($output | Select-Object -Last 1))" }
+                $pushed++
+            }
+        } finally { $ErrorActionPreference = $previous }
         Write-Host "OK $Variant models on phone ($pushed copied, $skipped already there)"
     }
     "run" {
@@ -219,12 +285,14 @@ switch ($Command) {
     }
     "logs" {
         Assert-Device
-        & $Adb logcat -d -v brief "DinaService:V" "DinaVoice:V" "DinaLLM:W" "DinaInit:V" "AndroidRuntime:E" "*:S" | Select-Object -Last $Lines
+        & $Adb logcat -d -b main -b crash -v brief "DinaService:V" "DinaVoice:V" "DinaLLM:W" "DinaInit:V" "AndroidRuntime:E" "libc:F" "DEBUG:F" "*:S" | Select-Object -Last $Lines
+        # Android keeps exit reasons even if the logcat entry has been overwritten.
+        & $Adb shell dumpsys activity exit-info $Package | Select-Object -First 12
     }
     "llm-bench" {
         # Desktop run of the app's llama.cpp + PromptCache on the real model (no phone needed).
         $buildDir = Build-Native "llm_bench"
-        & (Join-Path $buildDir "llm_bench.exe") (Join-Path $Root "models\dina-4.5\model-Q4_K_M.gguf") 6
+        & (Join-Path $buildDir "llm_bench.exe") (Join-Path $Root "models\dina-4.6\model-Q4_K_M.gguf") 6
         if ($LASTEXITCODE -ne 0) { Fail "prompt cache is not exact" }
     }
     "eval" {
@@ -271,6 +339,8 @@ switch ($Command) {
         if ($opts["prepare_only"] -eq "1") { $trainArgs += "--prepare-only" }
         if ($opts["smoke"]) { $trainArgs += "--smoke" }
         if ($opts["full"]) { $trainArgs += "--full" }
+        if ($opts["batch_size"]) { $trainArgs += @("--batch-size", $opts["batch_size"]) }
+        if ($opts["grad_accum"]) { $trainArgs += @("--grad-accum", $opts["grad_accum"]) }
         if ($opts["limit"]) { $trainArgs += @("--limit", $opts["limit"]) }
         if ($opts["history"]) { $trainArgs += @("--history", $opts["history"]) }
         $linuxRoot = "/mnt/" + $Root.Substring(0, 1).ToLower() + ($Root.Substring(2) -replace "\\", "/")
@@ -281,14 +351,15 @@ switch ($Command) {
         if ($code -ne 0) { Fail "training (see the output above)" }
         if ($opts["prepare_only"] -eq "1") { break }
         $f16 = Join-Path $Root (Join-Path $out "model-f16.gguf")
-        $quantize = Join-Path $Android "build\llama-tools\bin\llama-quantize.exe"
+        $quantize = Build-Quantize
         $env:PATH = "$W64\bin;$env:PATH" # its runtime DLLs
         foreach ($q in ($quants -split "[+,]")) {
             $target = Join-Path $Root (Join-Path $out "model-$q.gguf")
             $previous = $ErrorActionPreference; $ErrorActionPreference = "Continue" # it logs to stderr
             & $quantize $f16 $target $q *> (Join-Path $Root (Join-Path $out "quantize-$q.log"))
+            $code = $LASTEXITCODE
             $ErrorActionPreference = $previous
-            if ($LASTEXITCODE -ne 0) { Fail "llama-quantize $q (log: $out/quantize-$q.log)" }
+            if ($code -ne 0 -or -not (Test-Path $target)) { Fail "llama-quantize $q (log: $out/quantize-$q.log)" }
             Write-Host "OK $target"
         }
     }
@@ -317,8 +388,9 @@ switch ($Command) {
         Write-Host "OK $dir (release.jks + $(Split-Path $Signing -Leaf)): back this folder up; losing it means no more updates"
     }
     "apk" {
-        # Both editions unless one is named; every APK is checked to be signed with the release key (never the debug one).
+        # Both editions unless one is named. Verify each bundled model and release signature before copying the APK.
         if (-not (Test-Path $Signing)) { Fail "no release key at $Signing; run .\dev.ps1 keystore once (or set DINA_SIGNING)" }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
         $editions = if ($VariantGiven) { @($Variant) } else { @("full", "lite") }
         Invoke-Gradle @(":app:testFullDebugUnitTest")
         Show-TestSummary
@@ -326,9 +398,19 @@ switch ($Command) {
         $made = @()
         foreach ($edition in $editions) {
             $capital = (Get-Culture).TextInfo.ToTitleCase($edition)
-            & (Join-Path $Root "scripts\models\prepare-models.ps1") -Variant $edition | Out-Null
-            Invoke-Gradle @(":app:assemble${capital}Release")
+            $model = & (Join-Path $Root "scripts\models\prepare-models.ps1") -Variant $edition -PassThru
+            $assemble = ":app:assemble${capital}Release"
+            Invoke-Gradle @($assemble)
             $apk = Get-Apk -Release -Edition $edition
+            $problem = Get-ApkModelProblem $apk $model
+            if ($problem) {
+                # Incremental packaging can retain assets from an older model. Rebuild without task output reuse.
+                Write-Host "Retrying $edition release without Gradle output reuse: $problem"
+                Invoke-Gradle @($assemble, "--rerun-tasks", "--no-build-cache")
+                $apk = Get-Apk -Release -Edition $edition
+                $problem = Get-ApkModelProblem $apk $model
+                if ($problem) { Fail "$edition release model: $problem" }
+            }
             $certs = & (Get-BuildTool "apksigner.bat") verify --print-certs $apk 2>&1 | Out-String
             if ($LASTEXITCODE -ne 0 -or $certs -notmatch 'certificate DN: (.+)') { Fail "apksigner verify ($edition): $certs" }
             $signer = $Matches[1].Trim()
@@ -338,7 +420,7 @@ switch ($Command) {
             $name = if ($edition -eq "lite") { "Dina-Lite-$version.apk" } else { "Dina-$version.apk" }
             $target = Join-Path $dist $name
             Copy-Item $apk $target -Force
-            $made += ("{0} ({1:N0} MB, signed: {2})" -f ($target.Substring($Root.Length + 1)), ((Get-Item $target).Length / 1MB), $signer)
+            $made += ("{0} ({1:N0} MB, signed: {2}; verified: {3}, {4} bytes, SHA-256 {5})" -f ($target.Substring($Root.Length + 1)), ((Get-Item $target).Length / 1MB), $signer, $model.Asset, $model.Bytes, $model.Sha256)
         }
         $made | ForEach-Object { Write-Host "OK $_" }
     }

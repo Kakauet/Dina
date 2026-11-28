@@ -12,6 +12,10 @@ TARGETS = {
     "conversiones": [
         ("conversiones", 50), ("cocina", 18), ("conv pendiente", 9), ("conv seguimiento", 7), ("conv imposible", 3), ("ciudades", 13), ("distractores", 12),
     ],
+    "refuerzo46": [
+        ("interrupciones", 18), ("lista y duplicados", 14), ("números y cuentas", 16), ("referencias y foco", 16),
+        ("ambigüedad y franjas", 14), ("multiacción", 10), ("identidad y límites", 12),
+    ],
 }
 
 PHENOMENA = TARGETS["base"]

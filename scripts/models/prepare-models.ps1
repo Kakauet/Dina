@@ -1,7 +1,8 @@
 param(
-    # Edition to stage: full (Dina 4.5 1.2B) or lite (Dina 4.5 350M). Gradle packs android/model-assets/<edition>.
+    # Edition to stage: full (Dina 4.6 1.2B) or lite (Dina 4.6 350M). Gradle packs android/model-assets/<edition>.
     [ValidateSet("full", "lite")][string]$Variant = "full",
-    [switch]$CopyInsteadOfLink
+    [switch]$CopyInsteadOfLink,
+    [switch]$PassThru
 )
 
 # Stages the models from <repo>/models into android/model-assets/<edition>, which Gradle packs into the APK.
@@ -34,11 +35,11 @@ function Stage-Model([string]$Source, [string]$RelativeTarget) {
 
 # The brain of this edition (Dina45Brain.Spec / Dina45Brain.LiteSpec) and the size the app expects of it.
 $brain = if ($Variant -eq "lite") {
-    @{ id = "Dina 4.5 350M"; source = "dina-4.5-350m\model-Q8_0.gguf"; target = "models\llm\dina-4.5-350m-Q8_0.gguf"; asset = "models/llm/dina-4.5-350m-Q8_0.gguf"
-       quantization = "Q8_0"; base = "LiquidAI/LFM2.5-350M"; folder = "models/dina-4.5-350m"; kotlin = "LiteSpec" }
+    @{ id = "Dina 4.6 350M"; source = "dina-4.6-350m\model-Q8_0.gguf"; target = "models\llm\dina-4.6-350m-Q8_0.gguf"; asset = "models/llm/dina-4.6-350m-Q8_0.gguf"
+       quantization = "Q8_0"; base = "LiquidAI/LFM2.5-350M"; folder = "models/dina-4.6-350m"; kotlin = "LiteSpec" }
 } else {
-    @{ id = "Dina 4.5 1.2B"; source = "dina-4.5\model-Q4_K_M.gguf"; target = "models\llm\dina-4.5-1.2b-Q4_K_M.gguf"; asset = "models/llm/dina-4.5-1.2b-Q4_K_M.gguf"
-       quantization = "Q4_K_M"; base = "LiquidAI/LFM2.5-1.2B-Instruct"; folder = "models/dina-4.5"; kotlin = "Spec" }
+    @{ id = "Dina 4.6 1.2B"; source = "dina-4.6\model-Q4_K_M.gguf"; target = "models\llm\dina-4.6-1.2b-Q4_K_M.gguf"; asset = "models/llm/dina-4.6-1.2b-Q4_K_M.gguf"
+       quantization = "Q4_K_M"; base = "LiquidAI/LFM2.5-1.2B-Instruct"; folder = "models/dina-4.6"; kotlin = "Spec" }
 }
 $brainSource = Get-Content -Raw -Encoding UTF8 (Join-Path $kotlinRoot "brain\dina45\Dina45Brain.kt")
 if ($brainSource -notmatch ("object $($brain.kotlin) : BrainSpec[\s\S]*?assetPath = ""$([regex]::Escape($brain.asset))""[\s\S]*?bytes = ([\d_]+)L")) {
@@ -82,6 +83,7 @@ foreach ($m in [regex]::Matches($installerSource, '"((?:onnx|voice_styles)/[^"]+
     if ((Get-Item $staged).Length -ne $want) { throw "$($m.Groups[1].Value) mide $((Get-Item $staged).Length) bytes y ModelInstaller espera ${want}: actualiza ModelInstaller.SUPERTONIC" }
 }
 
+$llmHash = (Get-FileHash (Join-Path $assetRoot $brain.target) -Algorithm SHA256).Hash.ToLowerInvariant()
 $manifest = [ordered]@{
     edition = $Variant
     slm = @(
@@ -90,7 +92,7 @@ $manifest = [ordered]@{
             default = $true
             file = $brain.asset
             quantization = $brain.quantization
-            sha256 = (Get-FileHash (Join-Path $assetRoot $brain.target) -Algorithm SHA256).Hash.ToLowerInvariant()
+            sha256 = $llmHash
             base = $brain.base
             source = $brain.folder
         }
@@ -106,3 +108,6 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 New-Item -ItemType Directory -Force -Path (Join-Path $assetRoot "models") | Out-Null
 [System.IO.File]::WriteAllText((Join-Path $assetRoot "models\manifest.json"), $manifest, $utf8)
 Write-Host "Modelos ($Variant) preparados en $assetRoot"
+if ($PassThru) {
+    [pscustomobject]@{ Asset = $brain.asset; Bytes = $llmLength; Sha256 = $llmHash }
+}

@@ -363,4 +363,23 @@ class DialogueTest {
         assertEquals(listOf(null, "pasta"), world.timers.map { it.label })
         assertNull(world.stopwatches.single().label)
     }
+
+    @Test
+    fun stopWithAlarmSnoozeInSameTurnSnoozesInsteadOfDismissing() {
+        t.ok(com.kakauet.dina.tools.AlarmCommand.Create(com.kakauet.dina.tools.WhenSpec.After(MINUTE), "despertador"))
+        d.turn("timer.add(1m, \"té\")")
+        t.advance(2 * MINUTE)
+        val turn = d.turn("stop()", "vol.down()", "alarm.snooze(5m)")
+        val alarm = world.alarms.single()
+        assertEquals(com.kakauet.dina.tools.AlarmStatus.SNOOZED, alarm.status)
+        assertEquals(t.now + 5 * MINUTE, alarm.nextMs)
+        assertEquals(40, t.volume.value)
+        assertTrue(world.timers.isEmpty()) // co-ringing timer was still stopped cleanly
+        assertFalse(turn.answer, turn.answer.contains("No hay nada sonando", ignoreCase = true))
+
+        // Works even if the model writes alarm.snooze() before stop().
+        t.advance(5 * MINUTE)
+        d.turn("alarm.snooze(5m)", "stop()")
+        assertEquals(com.kakauet.dina.tools.AlarmStatus.SNOOZED, world.alarms.single().status)
+    }
 }

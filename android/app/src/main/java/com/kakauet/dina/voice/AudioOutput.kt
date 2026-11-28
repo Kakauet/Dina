@@ -40,6 +40,7 @@ class AudioOutput : AutoCloseable {
         var pauseBefore = 0
         var gapMs = 0.0
         var playingSinceNs = 0L // + written / rate = when the buffered audio runs out, if nothing is late
+        var playStartedNs = 0L
         for (audio in sentences) {
             if (audio.samples.isEmpty()) continue
             val current = track
@@ -49,6 +50,7 @@ class AudioOutput : AutoCloseable {
                 val initMs = (System.nanoTime() - readyNs) / 1_000_000.0
                 opened.pause(); opened.flush(); opened.setVolume(volume)
                 val firstChunk = minOf(audio.samples.size, 2_048)
+                playStartedNs = System.nanoTime()
                 write(opened, audio.samples, 0, firstChunk)
                 opened.play()
                 playingSinceNs = System.nanoTime()
@@ -72,7 +74,7 @@ class AudioOutput : AutoCloseable {
             pauseBefore = audio.pauseAfterMs
         }
         track?.let { played ->
-            val clock = awaitEnd(played, written)
+            val clock = awaitEnd(played, written, playStartedNs)
             val endNs = System.nanoTime()
             played.pause(); played.flush()
             playback = playback?.copy(gapMs = gapMs, endNs = endNs, endClock = clock)
@@ -81,12 +83,13 @@ class AudioOutput : AutoCloseable {
     }
 
     /** Waits until [written] frames have really been heard; returns the clock that said so. */
-    private suspend fun awaitEnd(track: AudioTrack, written: Long): String {
+    private suspend fun awaitEnd(track: AudioTrack, written: Long, playStartedNs: Long): String {
         val timestamp = AudioTimestamp()
         var clock = "head"
         while (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-            // A timestamp that claims more frames than were written is a stale one from before the flush.
-            val remaining = if (track.getTimestamp(timestamp) && timestamp.framePosition <= written) {
+            val remaining = if (track.getTimestamp(timestamp) &&
+                PlaybackClock.isFreshTimestamp(timestamp.framePosition, timestamp.nanoTime, written, playStartedNs)
+            ) {
                 clock = "timestamp"
                 val heard = PlaybackClock.heardFrames(timestamp.framePosition, timestamp.nanoTime, System.nanoTime(), track.sampleRate)
                 PlaybackClock.remainingMs(written, heard, track.sampleRate)

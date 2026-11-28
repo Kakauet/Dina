@@ -36,7 +36,10 @@ class WakeDiagnostics(context: Context, private val settings: DinaSettings, priv
     /** The user says whether the last event really was "Dina". */
     fun label(groundTruth: String) {
         val event = store.wakeDiagnostic.value ?: return
-        if (groundTruth in setOf("positive", "negative")) append(event, groundTruth)
+        if (event.label == groundTruth || groundTruth !in setOf("positive", "negative")) return
+        val labeled = event.copy(label = groundTruth)
+        store.setWakeDiagnostic(labeled)
+        append(labeled, groundTruth)
     }
 
     @Synchronized

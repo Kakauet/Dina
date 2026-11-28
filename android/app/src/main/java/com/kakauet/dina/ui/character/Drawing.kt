@@ -70,10 +70,10 @@ internal class Frame(val sk: Sketcher) {
     fun size(side: Float, density: Float) {
         this.side = side
         this.density = density
-        jitter = side * 0.0055f
-        ink = maxOf(side * 0.0145f, 1.3f * density)
+        jitter = side * 0.0014f
+        ink = maxOf(side * 0.0115f, 1.25f * density)
         detail = side / density >= 80f
-        edge = Stroke(side * 0.05f)
+        edge = Stroke(side * 0.045f)
         gradients.fill(null)
         version++
     }
@@ -162,9 +162,9 @@ internal class Frame(val sk: Sketcher) {
 
     fun u(x: Float) = x * side
     fun seed(part: Int) = part * 7919 + boil * 104_729
-    /** Off-register offset of riso fills: enough to feel printed, not enough to look misprinted. */
-    val misX get() = side * 0.009f
-    val misY get() = side * 0.0065f
+    /** Clean aligned fills (zero misprint gap inside the outline). */
+    val misX get() = 0f
+    val misY get() = 0f
 }
 
 /** Straight sRGB mix of two colors (no color space conversion, so nothing is allocated). */
@@ -191,8 +191,8 @@ internal fun DrawScope.riso(
     color: Color,
     shade: Color,
     textured: Boolean = true,
-    dx: Float = f.misX,
-    dy: Float = f.misY,
+    dx: Float = 0f,
+    dy: Float = 0f,
     light: Offset = Offset.Unspecified,
     dark: Offset = Offset.Unspecified,
     formX: Float = 0f,
@@ -207,22 +207,13 @@ internal fun DrawScope.riso(
             lit != null -> drawPath(fill, lit)
             else -> drawPath(fill, color)
         }
-        val texture = f.texture
-        val detailed = f.detail && textured && texture != null
+        val detailed = f.detail && textured
         if (!form && !detailed) return@translate
         clipPath(fill) {
             if (form) translate(formX, formY) { if (lit != null) drawPath(fill, lit) else drawPath(fill, color) }
-            if (detailed && texture != null) {
-                var from = light
-                var to = dark
-                if (!from.isSpecified || !to.isSpecified) {
-                    val bounds = fill.getBounds()
-                    from = bounds.center
-                    to = bounds.bottomRight
-                }
-                drawPath(fill, shade, alpha = 0.16f, style = f.edge)
-                drawPath(texture.hatching[f.boil], f.hatchBrush(from, to, shade))
-                drawPath(texture.grain, shade, alpha = 0.08f)
+            if (detailed) {
+                // Soft inner rim shadow only, without gritty speckle or hatch noise.
+                drawPath(fill, shade, alpha = 0.09f, style = f.edge)
             }
         }
     }
@@ -272,80 +263,69 @@ internal fun DrawScope.face(f: Frame, pose: Pose, fx: Float, fy: Float, k: Float
     val ew = EYE_W * k * pose.eyeScale
     val eh = EYE_H * k * pose.eyeScale
 
-    // Cheeks first, so eyes and mouth sit on top: a soft blush with three pencil strokes.
+    // Cheeks first: soft velvety radial glow without scratch lines.
     val blush = pose.blush.coerceIn(0f, 1f)
     if (blush > 0.02f) {
-        val hatch = f.path()
         for (s in SIDES) {
             val bx = cx + s * (ex + 0.052f * k)
             val by = cy + 0.046f * k
-            around(bx, by, 0.05f * k, 0.03f * k) { drawCircle(f.blushFill, 1f, Offset.Zero, alpha = 0.35f + 0.65f * blush) }
-            if (f.detail) for (i in 0..2) {
-                val hx = bx - 0.017f * k + i * 0.015f * k
-                sk.begin().point(hx - 0.005f * k, by + 0.01f * k).point(hx + 0.006f * k, by - 0.01f * k).curve(false, 2)
-                sk.brush(hatch, 0.0055f * k, f.seed(50 + i + s * 3), variation = 0.3f, taper = 0.8f, weight = 0f)
-            }
+            around(bx, by, 0.048f * k, 0.028f * k) { drawCircle(f.blushFill, 1f, Offset.Zero, alpha = 0.32f + 0.58f * blush) }
         }
-        drawPath(hatch, c.tongue, alpha = 0.45f * blush)
     }
 
-    // Eyes: a lens that darkens from the lid down to a green iris, whose lower lid can rise into a
-    // smiling crescent; inked along the upper lid with two lashes at the outer corner.
+    // Eyes: smooth rounded lens with soft iris gradient and crisp curved lid/lashes.
     val eyeY = cy - 0.012f * k + pose.lookY * 0.016f * k
     val fills = f.path()
     val lids = f.path()
     val lashes = f.path()
+    val eyeSteps = 14
     for (s in SIDES) {
         val ecx = cx + s * ex + pose.lookX * 0.012f * k
         val hap = if (s > 0) maxOf(happy, wink) else happy
         val top = eh * open
         val bottom = eh * open * (1f - 1.8f * hap)
         val bow = eh * 0.22f * (1f - open) * (1f - hap)
-        val jx = hash(f.seed(60 + s), 0) * f.jitter * 0.3f
-        val jy = hash(f.seed(60 + s), 1) * f.jitter * 0.3f
-        // The fill is built around eyeY, where the iris gradient is anchored.
         sk.begin()
-        for (i in 0..8) {
-            val t = i / 8f
-            sk.point(ecx - ew + 2f * ew * t + jx, (bow - top) * ellipseHeight(t) + jy)
+        for (i in 0..eyeSteps) {
+            val t = i / eyeSteps.toFloat()
+            sk.point(ecx - ew + 2f * ew * t, (bow - top) * ellipseHeight(t))
         }
-        for (i in 7 downTo 1) {
-            val t = i / 8f
-            sk.point(ecx - ew + 2f * ew * t + jx, (bottom + bow) * ellipseHeight(t) + jy)
+        for (i in (eyeSteps - 1) downTo 1) {
+            val t = i / eyeSteps.toFloat()
+            sk.point(ecx - ew + 2f * ew * t, (bottom + bow) * ellipseHeight(t))
         }
         sk.polyline(closed = true)
         sk.fill(fills)
         sk.begin()
-        for (i in 0..8) {
-            val t = i / 8f
-            sk.point(ecx - ew * 1.08f + 2.16f * ew * t + jx, eyeY + (bow - top) * ellipseHeight(t) + jy)
+        for (i in 0..eyeSteps) {
+            val t = i / eyeSteps.toFloat()
+            sk.point(ecx - ew * 1.06f + 2.12f * ew * t, eyeY + (bow - top) * ellipseHeight(t))
         }
         sk.polyline(closed = false)
-        sk.brush(lids, maxOf(f.ink * 0.8f, k * (0.011f + 0.008f * (1f - open))), f.seed(70 + s), variation = 0.25f, taper = 0.55f, weight = 0f)
-        if (f.detail) {
-            // Lashes flick up on an open eye and follow the lid down when it closes or smiles.
+        sk.brush(lids, maxOf(f.ink * 0.85f, k * (0.01f + 0.007f * (1f - open))), f.seed(70 + s), variation = 0.12f, taper = 0.6f, weight = 0f)
+        val lashAlpha = smooth01(0.2f, 0.65f, open) * (1f - smooth01(0.15f, 0.5f, hap))
+        if (f.detail && lashAlpha > 0.05f) {
             val up = open * (1f - hap)
-            val a1 = (30f - 62f * up) * DEG
-            val a2 = a1 - 30f * DEG
-            val x1 = ecx + s * ew * 1.0f + jx
-            val y1 = eyeY + (bow - top) * 0.2f + jy
-            val x2 = ecx + s * ew * 0.7f + jx
-            val y2 = eyeY + (bow - top) * 0.71f + jy
+            val a1 = (24f - 54f * up) * DEG
+            val a2 = a1 - 28f * DEG
+            val x1 = ecx + s * ew * 0.96f
+            val y1 = eyeY + (bow - top) * 0.24f
+            val x2 = ecx + s * ew * 0.66f
+            val y2 = eyeY + (bow - top) * 0.72f
             for (lash in 0..1) {
                 val x = if (lash == 0) x1 else x2
                 val y = if (lash == 0) y1 else y2
                 val a = if (lash == 0) a1 else a2
-                val l = (if (lash == 0) 0.022f else 0.016f) * k * pose.eyeScale
+                val l = (if (lash == 0) 0.019f else 0.014f) * k * pose.eyeScale * lashAlpha
                 sk.begin().point(x, y).point(x + s * cos(a) * l * 0.55f, y + sin(a) * l * 0.55f - 0.002f * k).point(x + s * cos(a) * l, y + sin(a) * l)
-                    .curve(false, 3)
-                sk.brush(lashes, 0.0095f * k, f.seed(75 + s + lash * 2), variation = 0.2f, taper = 0.85f, weight = 0f)
+                    .curve(false, 4)
+                sk.brush(lashes, 0.0078f * k, f.seed(75 + s + lash * 2), variation = 0.1f, taper = 0.9f, weight = 0f)
             }
         }
         val glint = smooth01(0.45f, 0.85f, open) * (1f - smooth01(0.3f, 0.6f, hap))
         if (glint > 0f) {
-            // The glint follows the gaze, which sells where she is looking.
-            f.glint(ecx + ew * (0.3f + 0.25f * pose.lookX), eyeY - top * (0.38f - 0.3f * pose.lookY), ew * 0.38f * glint)
-            if (f.detail) f.glint(ecx - ew * 0.3f, eyeY + top * 0.42f, ew * 0.16f * glint)
+            f.glint(ecx + ew * (0.28f + 0.24f * pose.lookX), eyeY - top * (0.38f - 0.3f * pose.lookY), ew * 0.36f * glint)
+            if (f.detail) f.glint(ecx - ew * 0.28f, eyeY + top * 0.42f, ew * 0.15f * glint)
         }
     }
     translate(0f, eyeY) {
@@ -399,40 +379,31 @@ internal fun DrawScope.face(f: Frame, pose: Pose, fx: Float, fy: Float, k: Float
             val x = -1f + i * 0.5f
             sk.point(mx + x * mw, my + curve * (1f - x * x) - curve * 0.35f - x * skew)
         }
-        sk.jitter(mj, f.seed(90)).curve(false, 4)
+        sk.curve(false, 6)
         val line = f.path()
-        sk.brush(line, maxOf(f.ink * 0.85f, 0.013f * k), f.seed(91), variation = 0.35f, taper = 0.6f, weight = 0f)
-        // Little dimples at the corners of a big smile.
-        val dimple = smooth01(0.55f, 0.9f, pose.smile)
-        if (f.detail && dimple > 0.02f) for (s in SIDES) {
-            val ox = mx + s * mw * 1.04f
-            val oy = my - curve * 0.35f - s * skew
-            sk.begin().point(ox + s * 0.002f * k, oy - 0.009f * k).point(ox + s * 0.0075f * k, oy - 0.001f * k).point(ox + s * 0.004f * k, oy + 0.007f * k)
-                .curve(false, 3)
-            sk.brush(line, 0.0075f * k * dimple, f.seed(95 + s), variation = 0.2f, taper = 0.9f, weight = 0f)
-        }
+        sk.brush(line, maxOf(f.ink * 0.88f, 0.012f * k), f.seed(91), variation = 0.12f, taper = 0.65f, weight = 0f)
         drawPath(line, c.ink)
     } else {
         val depth = mouthOpen * 0.08f * k * (1f + 0.25f * round)
         sk.begin()
-        for (i in 0..6) {
-            val x = -1f + i / 3f
+        for (i in 0..8) {
+            val x = -1f + i / 4f
             val belly = 1f - x * x
             val wide = curve * 0.45f * belly - curve * 0.25f
             val oval = -depth * 0.32f * sqrt(belly)
             sk.point(mx + x * mw, my + wide + (oval - wide) * round - x * skew)
         }
-        for (i in 5 downTo 1) {
-            val x = -1f + i / 3f
+        for (i in 7 downTo 1) {
+            val x = -1f + i / 4f
             val belly = 1f - x * x
             val wide = curve * 0.45f * belly - curve * 0.25f
             sk.point(mx + x * mw * 0.97f, my + wide * (1f - round) - x * skew + depth * sqrt(belly) * (1f - 0.3f * round))
         }
-        sk.jitter(mj, f.seed(92)).curve(true, 3)
+        sk.curve(true, 4)
         val shape = f.path()
         sk.fill(shape)
         val outline = f.path()
-        sk.brush(outline, maxOf(f.ink * 0.7f, 0.011f * k), f.seed(93), variation = 0.3f, weight = 0f)
+        sk.brush(outline, maxOf(f.ink * 0.72f, 0.01f * k), f.seed(93), variation = 0.12f, weight = 0f)
         drawPath(shape, c.mouth)
         if (mouthOpen > 0.25f) clipPath(shape) {
             drawOval(c.tongue, Offset(mx - mw * 0.55f, my + depth * (0.5f - 0.2f * round)), Size(mw * 1.1f, depth * 0.9f))

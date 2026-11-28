@@ -17,7 +17,7 @@ import com.kakauet.dina.llm.TextGenerator
 import com.kakauet.dina.tools.ToolSnapshot
 
 /**
- * Dina 4.5: the model only reads the phrase with the visible state and writes canonical actions
+ * The model only reads the phrase with the visible state and writes canonical actions
  * (one call per turn, grammar-constrained); [Dialogue] resolves, decides, executes and answers.
  */
 class Dina45Brain(
@@ -35,41 +35,39 @@ class Dina45Brain(
     private val prefillWhileSpeaking: Boolean = true,
     /** Drop products the phrase never said ([Grounding]); off only when replaying canonical training labels. */
     private val grounding: Boolean = true,
+    override val spec: BrainSpec = com.kakauet.dina.brain.BrainRegistry.default,
 ) : Brain {
     object Spec : BrainSpec {
-        override val id = "dina-4.5-1.2b"
-        override val displayName = "Dina 4.5 1.2B"
-        /** models/dina-4.5/model-Q4_K_M.gguf (LFM2.5-1.2B-Instruct + LoRA). */
+        override val id = "dina-4.6-1.2b"
+        override val displayName = "Dina 4.6 1.2B"
+        /** models/dina-4.6/model-Q4_K_M.gguf (LFM2.5-1.2B-Instruct + LoRA). */
         override val model = ModelSpec(
-            assetPath = "models/llm/dina-4.5-1.2b-Q4_K_M.gguf",
-            fileName = "llm/dina-4.5-1.2b-Q4_K_M.gguf",
+            assetPath = "models/llm/dina-4.6-1.2b-Q4_K_M.gguf",
+            fileName = "llm/dina-4.6-1.2b-Q4_K_M.gguf",
             bytes = 730_898_368L,
             quantization = "Q4_K_M",
         )
         /** Policies() is the evaluated `ampm:mixed+bulk:direct`. */
-        override fun create(llm: TextGenerator, tools: ToolExecutor): Brain = Dina45Brain(llm, tools, Policies())
+        override fun create(llm: TextGenerator, tools: ToolExecutor): Brain = Dina45Brain(llm, tools, Policies(), spec = this)
     }
 
     /**
-     * Dina 4.5 350M for the Lite edition: the same brain (prompt, contract, grammar, engine) on the smaller model,
-     * which is 3 to 6 points under the 1.2B in the benchmarks (docs/HISTORY.md) and half the size.
+     * Dina 4.6 350M for the Lite edition: the same brain (prompt, contract, grammar, engine) on the smaller model,
+     * which uses about half the storage of the 1.2B GGUF.
      */
     object LiteSpec : BrainSpec {
-        override val id = "dina-4.5-350m"
-        override val displayName = "Dina 4.5 350M"
-        /** models/dina-4.5-350m/model-Q8_0.gguf (LFM2.5-350M + LoRA). */
+        override val id = "dina-4.6-350m"
+        override val displayName = "Dina 4.6 350M"
+        /** models/dina-4.6-350m/model-Q8_0.gguf (LFM2.5-350M + LoRA). */
         override val model = ModelSpec(
-            assetPath = "models/llm/dina-4.5-350m-Q8_0.gguf",
-            fileName = "llm/dina-4.5-350m-Q8_0.gguf",
+            assetPath = "models/llm/dina-4.6-350m-Q8_0.gguf",
+            fileName = "llm/dina-4.6-350m-Q8_0.gguf",
             bytes = 379_219_904L,
             quantization = "Q8_0",
             threads = 4,
         )
-        override fun create(llm: TextGenerator, tools: ToolExecutor): Brain = Dina45Brain(llm, tools, Policies())
+        override fun create(llm: TextGenerator, tools: ToolExecutor): Brain = Dina45Brain(llm, tools, Policies(), spec = this)
     }
-
-    /** The spec of the edition this brain was created for ([BrainRegistry.default]). */
-    override val spec: BrainSpec get() = com.kakauet.dina.brain.BrainRegistry.default
 
     val dialogue = Dialogue(tools, policies, seed)
     private var before: String? = null
@@ -140,7 +138,11 @@ class Dina45Brain(
             events.onToken(piece)
         }, if (grammar) Dina45Grammar.GBNF else null)
         val decoded = Dina45Codec.decode(output.text)
-        val actions = if (grounding) Grounding.products(decoded.actions, listOfNotNull(userText, lastUser)) else decoded.actions
+        val actions = if (grounding) {
+            Grounding.funKind(Grounding.products(decoded.actions, listOfNotNull(userText, lastUser)), userText)
+        } else {
+            decoded.actions
+        }
         lastUser = userText
         val toolStarted = System.nanoTime()
         val turn = dialogue.run(actions, misread = decoded.actions.isEmpty() && decoded.invalidLines > 0, onExecuting = events.onExecuting)

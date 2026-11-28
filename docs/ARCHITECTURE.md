@@ -6,11 +6,11 @@ Todo el código está en `android/app/src/main/java/com/kakauet/dina/`.
 ```
 ui/            Jetpack Compose. Solo observa estado y envía órdenes.
   theme/       Tokens de diseño: paletas clara y oscura, colores del personaje,
-               Fredoka + Nunito, formas, espaciado y movimiento (DinaTheme).
+               Plus Jakarta Sans, formas, espaciado y movimiento (DinaTheme).
   character/   Dina como personaje dibujado a mano (Brote o Musgo).
-  components/  Piezas dibujadas a mano: tarjetas, botones, bocadillos, iconos.
+  components/  Superficies limpias, iconos vectoriales, tarjetas, botones, barras y burbujas.
   widgets/     Temporizador, alarma, cronómetro, compra, volumen.
-  screens/     Inicio (voz/texto), Mis cosas, Ajustes, Diagnóstico.
+  screens/     Inicio (Voz, Chat, Mis cosas), Ajustes, Diagnóstico.
       │ StateFlow                          │ DinaService.sendText(...), tools.execute(...)
       ▼                                    ▼
 core/          ConversationController: un turno = brain + registro de mensajes,

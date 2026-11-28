@@ -2,16 +2,23 @@
 
 Local Spanish voice assistant for Android (Galaxy S24 Ultra). On-device: wake word "Dina",
 STT, a small LLM (llama.cpp) that reads the request, a dialogue engine that acts, Supertonic TTS. No internet.
-Current: app 2.4.2 with Dina 4.5, in two editions from the same code: **Dina** (`full`: Dina 4.5 1.2B Q4_K_M, the S24 Ultra and alike)
-and **Dina Lite** (`lite`: Dina 4.5 350M Q8_0, applicationId `.lite`, installs next to the other). See `docs/ROADMAP.md` for what comes next.
+Current: app 2.4.6 with Dina 4.6, in two editions from the same code: **Dina** (`full`: Dina 4.6 1.2B Q4_K_M, the S24 Ultra and alike)
+and **Dina Lite** (`lite`: Dina 4.6 350M Q8_0, applicationId `.lite`, installs next to the other). See `docs/ROADMAP.md` for what comes next.
 The owner (Kakauet) writes in Spanish: answer in Spanish. Code, comments and identifiers in English;
 user-facing strings in Spanish.
 
 ## Names
 
-Models are Dina 2, Dina 2.5, Dina 3, Dina 4 Preview, Dina 4 and Dina 4.5 (the app's brain: 1.2B in Dina, 350M in Dina Lite).
-A brain is named after its model (`brain/dina45/Dina45Brain`, eval brain `dina45`, `models/dina-4.5/`, `models/dina-4.5-350m/`).
+Models are Dina 2, Dina 2.5, Dina 3, Dina 4 Preview, Dina 4, Dina 4.5 and Dina 4.6.
+Dina 4.6 uses `models/dina-4.6/` for Dina and `models/dina-4.6-350m/` for Dina Lite. Both use
+`brain/dina45/Dina45Brain` and the `dina45` evaluator to preserve the contract and training data.
 Use only these names in code, docs and data.
+
+Dina 4.6 added 6,471 `refuerzo46` examples for 14,207 total across `luna`, `terra`, `sol` and `gemma`,
+including Kakauet's identity. Full fine-tuning of the 350M degraded literal copying, so Lite ships LoRA r=32.
+RW2 v2.0 / v2.1, F16 and Dina-Real, respectively: 92.1% / 92.9% (p=0.0009), 93.8% and 92.0%
+for 1.2B, and 88.2% / 88.9% (p<0.0001), 88.7% and 88.0% for 350M. Both made 0.0% false claims.
+See `docs/HISTORY.md`.
 
 ## Commands (always use these; never call gradlew directly)
 
@@ -22,11 +29,11 @@ Use only these names in code, docs and data.
 | `check` | compile Kotlin only | ~10 s |
 | `test` | JVM unit tests (incl. benchmark checks) -> `OK <n> tests`; runs the `full` edition (`lite` is the same code, only `BuildConfig.LITE` differs) | ~15 s |
 | `build [lite]` | debug APK without models (~86 MB); `full` unless `lite` is given | ~5 s - 1 min |
-| `install [lite]` / `run [lite]` / `logs` | phone over adb (often no phone is connected: say so, do not retry) | |
+| `install [lite] [release]` / `run [lite]` / `logs [lite]` | phone over adb. `install release` uses the signed APK in `dist/`. If no phone is connected, say so and do not retry | |
 | `push-models [lite]` | copy models to the phone once; debug APKs need it (own folder per edition) | |
 | `tts-models [dq8\|nbits8]` | Supertonic for the app, in WSL (env `tts`): fp32 originals in `models/tts/supertonic3-fp32` (read-only, never modified) -> 8-bit weights, 1x1 convs as MatMul, guidance split out of the estimator (`onnx/guidance.bin`) -> `models/tts/supertonic3`. Never overwrites | ~1 min |
 | `wake-synthesize` / `wake-train` / `wake-calibrate` / `wake-eval` | "Dina" detector (`scripts/wakeword/README.md`): TTS corpus + public voices and noise, train the head on the app's streaming features, pick the sensitivity thresholds, test once | 1 h / 15 min / 5 min / 10 min |
-| `llm-bench` | PC run of the app's llama.cpp + `PromptCache` with Dina 4.5 (incl. the warm-up while the user speaks); checks cache exactness | ~1 min |
+| `llm-bench` | PC run of the app's llama.cpp + `PromptCache` with Dina 4.6 1.2B (incl. the warm-up while the user speaks); checks cache exactness | ~1 min |
 | `latency [k=v…]` | PC: end of transcript → first audio by stage (controller, Dina 4.5, engine, llama.cpp DLL, Supertonic with desktop ORT, trim, first piece, cache); `warm=0 stream=0 steps=8 voice_threads=0 first_chunk=0 trim=0` = unoptimized; `steps= guided=K` (guidance in the first K steps), `model=models/dina-4.5-350m/model-Q8_0.gguf` (Lite), `cache=1`, `demo=1` (WAV of whole answers before/after), `parity=<dir>` (voice vs Python render with the same noise) -> `eval-results/latency/<tag>.md` | ~3 min |
 | `eval <brain> <set> [k=v…]` | Evaluator on the PC: real `ToolEngine` + the app's llama.cpp (`dina_native.dll`). Sets `v2` (RW2), `rw200`, `dina-real`, `dev:<batch>[+<batch2>]` (the pipeline's dev set, scored by outcome -> `eval-results/dev-<batch>/`); brains `dina45` (default model `models/dina-4.5/model-Q4_K_M.gguf`; `model=` another GGUF, `grammar=off`, `history=0`), `dina45-scripted` (real Dina 4.5 brain, model scripted from the oracle: the design ceiling), `oracle`; options `filter=`, `limit=`, `policy=ampm:mixed+bulk:confirm`, `tag=` -> `eval-results/<set>/<brain>/report.md`; `turns.jsonl` keeps what the model wrote per turn (`model`) | 5-30 min |
 | `data <step> batch=<name>` | Kotlin steps of the data pipeline (`scenarios`, `verify`, `render`) -> `data/batches/<batch>/`. Orchestrator (agents only, no APIs): `python scripts/data/pipeline.py next --batch <name>` merges the agents' answers and lists the next files per model (`agents.json`; Codex prompt `scripts/data/codex.md`; `[claude]` groups need a judge subagent); `run --batch <name>` finishes the batch | ~20 s each |
@@ -51,7 +58,7 @@ renders Compose on the PC); touch, real animation speed and performance still ne
 | `tools/ToolPresentation.kt` | 150 | `ContextualWidget` after a turn; Spanish numbers, durations and repeats shared by UI and answers. |
 | `tools/ToolWorldJson.kt` | 120 | Persistence. Must stay compatible with app 1.4 state. |
 | `tools/AndroidTools.kt` | 120 | AlarmManager, AudioManager and prefs adapters, alert receivers. |
-| `brain/Brain.kt` | 100 | `Brain`/`BrainSpec` interfaces + `BrainRegistry` (Dina 4.5 1.2B or 350M by edition). |
+| `brain/Brain.kt` | 100 | `Brain`/`BrainSpec` interfaces + `BrainRegistry` (Dina 4.6 1.2B or 350M by edition). |
 | `config/AppVariant.kt` | 30 | Which edition this is (`BuildConfig.LITE`) and the defaults that depend on it (threads by cores for Lite). |
 | `brain/dina45/*` | 405 | Dina 4.5 brain: prompt with visible state (`Dina45Prompt`, also renders training data), contract codec, GBNF generated from `Ops`. |
 | `dialog/` | 2550 | Dialogue engine (the engine decides): contract types and `Ops` table (`Intent`), references and focus (`Resolver`), pending, undo and policies (`Dialogue`), Spanish templates with every fact and the `say` filter (`Responder`, `Spoken`), state shown to the model (`StateSummary`), joke and fact banks (`FunBank`; texts in `src/main/resources/dina/fun/`). |

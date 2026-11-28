@@ -182,7 +182,7 @@ def main() -> None:
     if not math.isfinite(args.epochs) or args.epochs <= 0 or args.rank <= 0 or (args.lr is not None and (not math.isfinite(args.lr) or args.lr <= 0)):
         parser.error("--epochs, --rank y --lr deben ser positivos y finitos")
 
-    args.batch_size = args.batch_size or (4 if args.base == "1p2b" else 8)
+    args.batch_size = args.batch_size or (4 if args.base == "1p2b" or args.full else 8)
     args.grad_accum = args.grad_accum or max(1, 16 // args.batch_size)
 
     out = ROOT / (args.out or f"models/train-{args.base}{'-smoke' if args.smoke else ''}")

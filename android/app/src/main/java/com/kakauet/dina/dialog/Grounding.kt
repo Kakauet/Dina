@@ -10,6 +10,22 @@ package com.kakauet.dina.dialog
 object Grounding {
     private val PLACEHOLDERS = setOf("algo", "cosa", "una cosa", "otra cosa", "alguna cosa", "eso", "esto", "lo que te diga", "lo que sea", "lo otro")
     private val STOP = setOf("de", "del", "la", "el", "los", "las", "con", "y", "para", "un", "una", "unos", "unas", "al", "a", "en", "sin", "o", "mi", "mis")
+    private val JOKE_ASK = Regex("""\b(chiste|chistes|broma|bromas|reir|gracioso|graciosa)\b""")
+    private val FACT_ASK = Regex("""\b(curiosidad|curiosidades|curioso|curiosa|dato|datos|sabias|sepa)\b""")
+
+    /** Aligns `fun.joke` / `fun.fact` when the user explicitly asks for one or the other. */
+    fun funKind(actions: List<Action>, userText: String): List<Action> {
+        if (actions.none { it.op == "fun.joke" || it.op == "fun.fact" }) return actions
+        val folded = SpanishText.fold(userText)
+        val asksJoke = JOKE_ASK.containsMatchIn(folded)
+        val asksFact = FACT_ASK.containsMatchIn(folded)
+        val target = when {
+            asksJoke && !asksFact -> "fun.joke"
+            asksFact && !asksJoke -> "fun.fact"
+            else -> return actions
+        }
+        return actions.map { if (it.op == "fun.joke" || it.op == "fun.fact") it.copy(op = target) else it }
+    }
 
     /** [actions] with every ungrounded product dropped; the first one becomes a question if no product is left. */
     fun products(actions: List<Action>, heard: List<String>): List<Action> {

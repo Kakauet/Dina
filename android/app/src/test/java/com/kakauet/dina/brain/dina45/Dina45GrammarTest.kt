@@ -17,6 +17,10 @@ class Dina45GrammarTest {
         assertTrue(regex.matches("alarm.add()"))
         assertTrue(regex.matches("alarm.edit(@, at=?)"))
         assertTrue(regex.matches("timer.add(0s)"))
+        assertTrue(regex.matches("alarm.add(0:00)"))
+        assertTrue(regex.matches("alarm.add(23:59)"))
+        assertTrue(regex.matches("conv(1/2, taza, g)"))
+        assertTrue(regex.matches("conv(3/4, taza, g)"))
     }
 
     @Test
@@ -24,6 +28,7 @@ class Dina45GrammarTest {
         listOf(
             "alarm.add(day=lunes, 7:00)", "alarm.add(7)", "foo.bar()", "say(hola)", "alarm.add(7:00,day=lunes)",
             "timer.pause(7:00)", "alarm.add(7:00 tarde mañana)", "vol.set(1000)", "alarm.add(label=?)", "",
+            "alarm.add(24:00)", "alarm.add(29:30)", "alarm.add(99:00)", "conv(1/0, taza, g)", "conv(1/00, taza, g)",
             "alarm.list()\n", "{\"tool_calls\":[]}",
         ).forEach { assertFalse(it, regex.matches(it)) }
     }

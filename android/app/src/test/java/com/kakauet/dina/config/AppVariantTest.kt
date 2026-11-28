@@ -78,15 +78,15 @@ class AppVariantTest {
         val full = Dina45Brain.Spec.model
         val lite = Dina45Brain.LiteSpec.model
         assertNotEquals(full.assetPath, lite.assetPath)
-        assertEquals("Dina 4.5 1.2B", Dina45Brain.Spec.displayName)
-        assertEquals("Dina 4.5 350M", Dina45Brain.LiteSpec.displayName)
+        assertEquals("Dina 4.6 1.2B", Dina45Brain.Spec.displayName)
+        assertEquals("Dina 4.6 350M", Dina45Brain.LiteSpec.displayName)
         assertEquals("Q8_0", lite.quantization)
         // The installer finds the file inside the bundle by this name: it is the asset path without "models/".
         assertEquals(lite.assetPath, "models/" + lite.fileName)
         assertEquals(full.assetPath, "models/" + full.fileName)
         assertTrue(lite.bytes < full.bytes)
         // Names follow the model, as AGENTS.md asks.
-        assertTrue(lite.fileName.contains("dina-4.5-350m"))
+        assertEquals("models/llm/dina-4.6-350m-Q8_0.gguf", lite.assetPath)
     }
 
     @Test

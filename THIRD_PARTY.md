@@ -9,14 +9,14 @@ cambian a veces, así que vuelve a mirarlas antes de redistribuirlos.
 | Componente | Uso | Licencia | Fuente |
 |---|---|---|---|
 | llama.cpp / ggml (`b10687`, submódulo) | Inferencia del LLM por JNI | MIT, © The ggml authors | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) |
-| ONNX Runtime Android 1.23.0 | Supertonic en el móvil (y en el PC para `latency`; los scripts de `scripts/tts/` usan `onnx` y `onnxruntime` de Python, ambos MIT) | MIT, © Microsoft | [microsoft/onnxruntime](https://github.com/microsoft/onnxruntime) |
+| ONNX Runtime Android 1.24.3 | Supertonic, detector de «Dina», Moonshine y Piper. El banco `latency` usa la misma versión en el PC. | MIT, © Microsoft | [microsoft/onnxruntime](https://github.com/microsoft/onnxruntime) |
 | Moonshine Voice 0.1.0 (`ai.moonshine:moonshine-voice`) | STT opcional y motor de la voz Piper | MIT, © Useful Sensors, Inc. (Moonshine AI) | [moonshine-ai/moonshine](https://github.com/moonshine-ai/moonshine) |
 | `scripts/models/moonshine-tools/*.py` | Conversión de modelos a ORT | MIT, © Useful Sensors, Inc. (copiados de Moonshine) | ídem |
 | `supertonic` 1.3.1 | `SupertonicVoice.kt` y `SupertonicText.kt` son un port a Kotlin de su código de inferencia | MIT, © Supertone Inc. | [supertone-inc/supertonic](https://github.com/supertone-inc/supertonic) |
 | Jetpack Compose (ui, foundation, Material 3), AndroidX (core, activity, lifecycle) | UI y Android | Apache 2.0 | [developer.android.com/jetpack/androidx](https://developer.android.com/jetpack/androidx) |
 | Kotlin, kotlinx.coroutines | Lenguaje y concurrencia | Apache 2.0 | [JetBrains](https://github.com/Kotlin/kotlinx.coroutines) |
 | OkHttp 4.12 | Dependencia de Moonshine Voice | Apache 2.0 | [square/okhttp](https://github.com/square/okhttp) |
-| Fredoka, Nunito | Tipografías de la UI | SIL Open Font License 1.1 (textos en `android/app/src/main/assets/licenses/`) | [Fredoka](https://github.com/hafontia/Fredoka-One), [Nunito](https://github.com/googlefonts/nunito) |
+| Plus Jakarta Sans | Tipografía de la UI | SIL Open Font License 1.1 (`android/app/src/main/assets/licenses/OFL-PlusJakartaSans.txt`) | [Tokotype / Google Fonts](https://github.com/tokotype/PlusJakartaSans) |
 
 Solo para tests y herramientas del PC (no van en la APK): JUnit 4.13 (EPL 1.0), Robolectric 4.17
 (MIT), Roborazzi 1.76 (Apache 2.0), org.json 20250517 (dominio público). El entrenamiento usa

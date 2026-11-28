@@ -56,8 +56,9 @@ private class AndroidVolumeControl(context: Context) : VolumeControl {
     }
 }
 
-private class AndroidAlertScheduler(private val context: Context) : AlertScheduler {
+internal class AndroidAlertScheduler(private val context: Context) : AlertScheduler {
     override fun schedule(kind: AlertKind, id: String, atMs: Long, label: String?) {
+        clearNotification(id)
         val alarm = context.getSystemService(AlarmManager::class.java)
         val operation = pendingIntent(kind, id, label, PendingIntent.FLAG_UPDATE_CURRENT) ?: return
         if (alarm.canScheduleExactAlarms()) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, operation)
@@ -65,9 +66,14 @@ private class AndroidAlertScheduler(private val context: Context) : AlertSchedul
     }
 
     override fun cancel(kind: AlertKind, id: String) {
+        clearNotification(id)
         val operation = pendingIntent(kind, id, null, PendingIntent.FLAG_NO_CREATE) ?: return
         context.getSystemService(AlarmManager::class.java).cancel(operation)
         operation.cancel()
+    }
+
+    private fun clearNotification(id: String) {
+        context.getSystemService(NotificationManager::class.java)?.cancel(id.hashCode())
     }
 
     private fun pendingIntent(kind: AlertKind, id: String, label: String?, flag: Int): PendingIntent? {

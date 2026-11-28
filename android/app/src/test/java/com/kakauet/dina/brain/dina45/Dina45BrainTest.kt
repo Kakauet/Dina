@@ -81,6 +81,12 @@ class Dina45BrainTest {
         assertEquals(30, java.time.Instant.ofEpochMilli(t.engine.state.value.alarms.single().nextMs).atZone(t.zone).minute)
     }
 
+    @Test
+    fun specsBindMatchingModelSpecToCreatedBrains() {
+        assertEquals(Dina45Brain.Spec, Dina45Brain.Spec.create(FakeModel(), t.executor).spec)
+        assertEquals(Dina45Brain.LiteSpec, Dina45Brain.LiteSpec.create(FakeModel(), t.executor).spec)
+    }
+
     /** Records what is prefilled ahead of a turn. */
     private class WarmModel(private val output: String) : TextGenerator {
         val warmed = mutableListOf<String>()
@@ -147,7 +153,7 @@ class Dina45BrainTest {
     @Test
     fun dina45IsTheAppBrain() {
         assertEquals(Dina45Brain.Spec, com.kakauet.dina.brain.BrainRegistry.default)
-        assertEquals("models/llm/dina-4.5-1.2b-Q4_K_M.gguf", Dina45Brain.Spec.model.assetPath)
+        assertEquals("models/llm/dina-4.6-1.2b-Q4_K_M.gguf", Dina45Brain.Spec.model.assetPath)
 
     }
 
@@ -183,5 +189,17 @@ class Dina45BrainTest {
         brain.runTurn("qué hora es")
         assertTrue(brain.dialogue.pending == null)
         assertFalse(model.prompts[1].contains("[antes]") || model.prompts[1].contains("pendiente"))
+    }
+
+    @Test
+    fun funRequestMatchesUserIntentWhenModelSwapsJokeAndFact() = runBlocking {
+        val model = FakeModel("fun.fact()", "fun.joke()", "fun.joke()")
+        val brain = Dina45Brain(model, t.executor, seed = 1)
+        brain.runTurn("cuéntame un chiste")
+        assertEquals("chiste", brain.lastTurn?.brief)
+        brain.runTurn("dime una curiosidad")
+        assertEquals("curiosidad", brain.lastTurn?.brief)
+        brain.runTurn("cuéntame otro")
+        assertEquals("chiste", brain.lastTurn?.brief)
     }
 }

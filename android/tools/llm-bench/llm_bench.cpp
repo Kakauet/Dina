@@ -168,7 +168,7 @@ int main(int argc, char **argv) {
         for (const auto &c : calls) sum += decode ? c.decode_ms : c.prefill_ms;
         return sum;
     };
-    std::printf("Dina 4.5, %d threads\n", threads);
+    std::printf("Dina 4.6, %d threads\n", threads);
     std::printf("call  tokens  out | full: prefill decode | cached: reused prefill | warm: reused prefill\n");
     bool same = true;
     for (size_t i = 0; i < full.size(); ++i) {

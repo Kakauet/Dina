@@ -154,7 +154,10 @@ class ToolEngine(
             val remaining = item.remainingAt(now)
             var updated = when (val change = command.change) {
                 is TimerChange.SetRemaining -> item.copy(remainingMs = positive(change.ms), durationMs = change.ms)
-                is TimerChange.Add -> item.copy(remainingMs = remaining + positive(change.ms))
+                is TimerChange.Add -> (remaining + positive(change.ms)).let { total ->
+                    val duration = if (item.status == TimerStatus.RINGING) total else maxOf(item.durationMs, total)
+                    item.copy(remainingMs = total, durationMs = duration)
+                }
                 is TimerChange.Subtract -> item.copy(remainingMs = (remaining - positive(change.ms)).coerceAtLeast(1_000L))
                 is TimerChange.Rename -> item.copy(remainingMs = remaining, label = change.label)
             }

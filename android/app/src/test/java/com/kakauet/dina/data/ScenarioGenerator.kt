@@ -89,9 +89,14 @@ class ScenarioGenerator(private val seed: Long, private val mix: String = BASE) 
         )
         val COMPLEXITY = listOf("vacío" to 30, "1-2" to 35, "varios" to 35)
 
-        /** Batch kinds: `base` (Dina 4's batches), `refuerzo` ([FocusTemplates]) and `conversiones` ([ConversionTemplates]). */
+        /** Batch kinds: `base` (Dina 4's batches), `refuerzo` ([FocusTemplates]), `conversiones` ([ConversionTemplates]) and `refuerzo46` ([Refuerzo46Templates]). */
         val MIXES: Map<String, List<Pair<String, Int>>> by lazy {
-            mapOf(BASE to PHENOMENA, FocusTemplates.MIX to FocusTemplates.PHENOMENA, ConversionTemplates.MIX to ConversionTemplates.PHENOMENA)
+            mapOf(
+                BASE to PHENOMENA,
+                FocusTemplates.MIX to FocusTemplates.PHENOMENA,
+                ConversionTemplates.MIX to ConversionTemplates.PHENOMENA,
+                Refuerzo46Templates.MIX to Refuerzo46Templates.PHENOMENA,
+            )
         }
 
         fun <T> weighted(rng: Random, items: List<Pair<T, Int>>): T {
@@ -220,7 +225,7 @@ class ScenarioGenerator(private val seed: Long, private val mix: String = BASE) 
         )
         internal val SAY = act("say", null, "text" to "¡Claro!")
 
-        val TEMPLATES: List<Template> by lazy { BASE_TEMPLATES + FocusTemplates.TEMPLATES + ConversionTemplates.TEMPLATES }
+        val TEMPLATES: List<Template> by lazy { BASE_TEMPLATES + FocusTemplates.TEMPLATES + ConversionTemplates.TEMPLATES + Refuerzo46Templates.TEMPLATES }
 
         private val BASE_TEMPLATES: List<Template> = listOf(
             // ---------------------------------------------------------------- directas

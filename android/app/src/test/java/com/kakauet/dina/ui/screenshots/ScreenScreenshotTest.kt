@@ -25,11 +25,10 @@ import com.kakauet.dina.tools.ToolWorld
 import com.kakauet.dina.tools.WidgetKind
 import com.kakauet.dina.ui.UiPreferences
 import com.kakauet.dina.ui.character.CharacterDesign
+import com.kakauet.dina.ui.components.MainTab
 import com.kakauet.dina.ui.screens.DiagnosticsScreen
-import com.kakauet.dina.ui.screens.HomeMode
 import com.kakauet.dina.ui.screens.HomeScreen
 import com.kakauet.dina.ui.screens.HomeUiState
-import com.kakauet.dina.ui.screens.MyThingsScreen
 import com.kakauet.dina.ui.screens.SettingsScreen
 import org.junit.Rule
 import org.junit.Test
@@ -88,7 +87,7 @@ class ScreenScreenshotTest {
 
     @Test fun homeLoading() = home(
         "home-7-loading",
-        session(VoiceState.LOADING, "Cargando Dina 4.5 1.2B…", ready = false, loadProgress = LoadStage.BRAIN.progress(0.4f)),
+        session(VoiceState.LOADING, "Cargando Dina 4.6 1.2B…", ready = false, loadProgress = LoadStage.BRAIN.progress(0.4f)),
     )
 
     @Test fun homeLoadingDark() = home(
@@ -103,27 +102,27 @@ class ScreenScreenshotTest {
     @Test fun homeSmallLargeFont() = home("home-9-small-font", session(VoiceState.IDLE))
 
     @Config(qualifiers = "w360dp-h740dp-xhdpi", fontScale = 1.3f)
-    @Test fun chatSmallLargeFont() = home("chat-4-small-font", session(VoiceState.SPEAKING), mode = HomeMode.TEXT, messages = conversation.dropLast(1), level = 0.5f)
+    @Test fun chatSmallLargeFont() = home("chat-4-small-font", session(VoiceState.SPEAKING), tab = MainTab.CHAT, messages = conversation.dropLast(1), level = 0.5f)
 
     @Config(qualifiers = "w360dp-h740dp-xhdpi", fontScale = 1.3f)
-    @Test fun thingsSmallLargeFont() = compose.snap("screens", "things-4-small-font") { Themed { MyThingsScreen(world(), onClose = {}) } }
+    @Test fun thingsSmallLargeFont() = home("things-4-small-font", session(VoiceState.IDLE), tab = MainTab.THINGS)
 
     @Config(qualifiers = "w360dp-h740dp-xhdpi", fontScale = 1.3f)
     @Test fun settingsSmallLargeFont() = compose.snap("screens", "settings-4-small-font") {
         Themed(dark = true) { SettingsScreen(UiPreferences(RuntimeEnvironment.getApplication()), onClose = {}, onOpenDiagnostics = {}, onNewConversation = {}) }
     }
 
-    @Test fun chatEmpty() = home("chat-1-empty", session(VoiceState.IDLE, ConversationController.TEXT_IDLE), mode = HomeMode.TEXT, messages = emptyList())
+    @Test fun chatEmpty() = home("chat-1-empty", session(VoiceState.IDLE, ConversationController.TEXT_IDLE), tab = MainTab.CHAT, messages = emptyList())
 
-    @Test fun chatConversation() = home("chat-2-conversation", session(VoiceState.THINKING), mode = HomeMode.TEXT, messages = conversation)
+    @Test fun chatConversation() = home("chat-2-conversation", session(VoiceState.THINKING), tab = MainTab.CHAT, messages = conversation)
 
-    @Test fun chatDark() = home("chat-3-dark", session(VoiceState.SPEAKING), mode = HomeMode.TEXT, messages = conversation.dropLast(1), dark = true, level = 0.5f)
+    @Test fun chatDark() = home("chat-3-dark", session(VoiceState.SPEAKING), tab = MainTab.CHAT, messages = conversation.dropLast(1), dark = true, level = 0.5f)
 
-    @Test fun things() = compose.snap("screens", "things-1") { Themed { MyThingsScreen(world(), onClose = {}) } }
+    @Test fun things() = home("things-1", session(VoiceState.IDLE), tab = MainTab.THINGS)
 
-    @Test fun thingsDark() = compose.snap("screens", "things-2-dark") { Themed(dark = true) { MyThingsScreen(world(), onClose = {}) } }
+    @Test fun thingsDark() = home("things-2-dark", session(VoiceState.IDLE), tab = MainTab.THINGS, dark = true)
 
-    @Test fun thingsEmpty() = compose.snap("screens", "things-3-empty") { Themed { MyThingsScreen(ToolWorld(), onClose = {}) } }
+    @Test fun thingsEmpty() = home("things-3-empty", session(VoiceState.IDLE), tab = MainTab.THINGS, world = ToolWorld())
 
     @Test fun settings() = compose.snap("screens", "settings-1") {
         Themed { SettingsScreen(UiPreferences(RuntimeEnvironment.getApplication()), onClose = {}, onOpenDiagnostics = {}, onNewConversation = {}) }
@@ -147,7 +146,7 @@ class ScreenScreenshotTest {
                     toolMs = 2.0, turnWaitMs = 1.0, turnBookkeepingMs = 3.0, firstSynthesisMs = 620.0, audioStartMs = 35.0, transcriptToFirstAudioMs = 1086.0,
                     prepareMs = 410.0, sentences = 2, voice = "Supertonic 3 · F2 · 4 pasos · guía en los 2 primeros · CPU · recorte · caché · 4 hilos",
                     ttsDurationMs = 3.0, ttsEncoderMs = 9.0, ttsEstimatorMs = 241.0, ttsVocoderMs = 57.0, ttsLeadTrimmedMs = 514.0, ttsGapMs = 0.0,
-                    ttsCachedSentences = 1, ttsCacheReadMs = 2.0, audioEndClock = "timestamp", variant = "Dina Lite · Dina 4.5 350M (Q8_0) · 4 de 8 núcleos rápidos",
+                    ttsCachedSentences = 1, ttsCacheReadMs = 2.0, audioEndClock = "timestamp", variant = "Dina Lite · Dina 4.6 350M (Q8_0) · 4 de 8 núcleos rápidos",
                     promptTokens = 132, reusedPromptTokens = 118, completionTokens = 9,
                 ),
                 wake = null,
@@ -160,24 +159,24 @@ class ScreenScreenshotTest {
     private fun home(
         name: String,
         session: SessionState,
-        mode: HomeMode = HomeMode.VOICE,
+        tab: MainTab = MainTab.VOICE,
         messages: List<DinaMessage> = emptyList(),
         level: Float = 0f,
         dark: Boolean = false,
         design: CharacterDesign = CharacterDesign.BROTE,
+        world: ToolWorld = world(),
     ) = compose.snap("screens", name) {
-        Themed(dark, design) { Home(session, mode, messages, level) }
+        Themed(dark, design) { Home(session, tab, messages, level, world) }
     }
 
     @Composable
-    private fun Home(session: SessionState, mode: HomeMode, messages: List<DinaMessage>, level: Float) {
+    private fun Home(session: SessionState, tab: MainTab, messages: List<DinaMessage>, level: Float, world: ToolWorld) {
         val audio = remember { mutableFloatStateOf(level) }
         HomeScreen(
-            state = HomeUiState(session, messages, world(), showTimestamps = false),
+            state = HomeUiState(session, messages, world, showTimestamps = false),
             audioLevel = audio,
-            mode = mode,
-            onModeChange = {},
-            onOpenThings = {},
+            tab = tab,
+            onTabChange = {},
             onOpenSettings = {},
             onSend = { true },
             onNewConversation = {},

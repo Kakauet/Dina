@@ -6,170 +6,220 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import com.kakauet.dina.ui.character.Sketcher
 import com.kakauet.dina.ui.theme.Dina
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** Pen for icons drawn on a 24 × 24 grid with the same brush as the character. */
-internal class IconPen(private val sk: Sketcher, private val path: Path, private val unit: Float, private val width: Float) {
-    private var seed = 1
+/** Clean vector pen on a 24 × 24 grid with uniform rounded stroke geometry. */
+internal class IconPen(internal val strokePath: Path, private val fillPath: Path, internal val unit: Float) {
 
-    private fun ink(closed: Boolean, smooth: Boolean, xy: FloatArray) {
-        sk.begin()
-        for (i in xy.indices step 2) sk.point(xy[i] * unit, xy[i + 1] * unit)
-        sk.jitter(unit * 0.12f, seed)
-        if (smooth) sk.curve(closed, steps = 6) else sk.polyline(closed)
-        sk.brush(path, width, seed++, variation = 0.3f, taper = 0.35f, weight = 0f)
+    fun line(x0: Float, y0: Float, x1: Float, y1: Float) {
+        strokePath.moveTo(x0 * unit, y0 * unit)
+        strokePath.lineTo(x1 * unit, y1 * unit)
     }
 
-    /** Straight segments through the points. */
-    fun line(vararg xy: Float) = ink(closed = false, smooth = false, xy)
-    /** A smooth open curve through the points. */
-    fun curve(vararg xy: Float) = ink(closed = false, smooth = true, xy)
-    /** A smooth closed loop through the points. */
-    fun loop(vararg xy: Float) = ink(closed = true, smooth = true, xy)
-    /** A closed polygon with sharp corners. */
-    fun polygon(vararg xy: Float) = ink(closed = true, smooth = false, xy)
-
-    fun arc(cx: Float, cy: Float, r: Float, fromDeg: Float, toDeg: Float, points: Int = 9) {
-        val xy = FloatArray(points * 2)
-        for (i in 0 until points) {
-            val a = (fromDeg + (toDeg - fromDeg) * i / (points - 1)) * PI.toFloat() / 180f
-            xy[i * 2] = cx + cos(a) * r
-            xy[i * 2 + 1] = cy + sin(a) * r
-        }
-        ink(closed = false, smooth = true, xy)
+    fun polyline(vararg xy: Float) {
+        if (xy.size < 4) return
+        strokePath.moveTo(xy[0] * unit, xy[1] * unit)
+        for (i in 2 until xy.size step 2) strokePath.lineTo(xy[i] * unit, xy[i + 1] * unit)
     }
 
-    fun circle(cx: Float, cy: Float, r: Float) {
-        val xy = FloatArray(16)
-        for (i in 0 until 8) {
-            val a = i * PI.toFloat() / 4f
-            xy[i * 2] = cx + cos(a) * r
-            xy[i * 2 + 1] = cy + sin(a) * r
-        }
-        ink(closed = true, smooth = true, xy)
+    fun polygon(vararg xy: Float) {
+        if (xy.size < 6) return
+        strokePath.moveTo(xy[0] * unit, xy[1] * unit)
+        for (i in 2 until xy.size step 2) strokePath.lineTo(xy[i] * unit, xy[i + 1] * unit)
+        strokePath.close()
+    }
+
+    fun fillPolygon(vararg xy: Float) {
+        if (xy.size < 6) return
+        fillPath.moveTo(xy[0] * unit, xy[1] * unit)
+        for (i in 2 until xy.size step 2) fillPath.lineTo(xy[i] * unit, xy[i + 1] * unit)
+        fillPath.close()
+    }
+
+    fun roundRect(left: Float, top: Float, right: Float, bottom: Float, r: Float) {
+        strokePath.addRoundRect(
+            RoundRect(left * unit, top * unit, right * unit, bottom * unit, CornerRadius(r * unit)),
+        )
+    }
+
+    fun circle(cx: Float, cy: Float, r: Float, fill: Boolean = false) {
+        val target = if (fill) fillPath else strokePath
+        target.addOval(Rect((cx - r) * unit, (cy - r) * unit, (cx + r) * unit, (cy + r) * unit))
+    }
+
+    fun arc(cx: Float, cy: Float, r: Float, startDeg: Float, sweepDeg: Float) {
+        strokePath.addArc(Rect((cx - r) * unit, (cy - r) * unit, (cx + r) * unit, (cy + r) * unit), startDeg, sweepDeg)
+    }
+
+    fun cubic(x0: Float, y0: Float, cx1: Float, cy1: Float, cx2: Float, cy2: Float, x1: Float, y1: Float) {
+        strokePath.moveTo(x0 * unit, y0 * unit)
+        strokePath.cubicTo(cx1 * unit, cy1 * unit, cx2 * unit, cy2 * unit, x1 * unit, y1 * unit)
     }
 }
 
-/** Dina's hand-drawn icon set. */
+/** Crisp geometric rounded-stroke icon set. */
 enum class DinaIcon(internal val draw: IconPen.() -> Unit) {
     MIC({
-        loop(12f, 3f, 15f, 5.5f, 15f, 10.5f, 12f, 13.5f, 9f, 10.5f, 9f, 5.5f)
-        arc(12f, 10.5f, 6.2f, 0f, 180f)
-        line(12f, 16.8f, 12f, 20.5f)
-        line(8.5f, 20.5f, 15.5f, 20.5f)
+        roundRect(9f, 2.8f, 15f, 13.4f, 3f)
+        arc(12f, 10.6f, 6.1f, 0f, 180f)
+        line(12f, 16.7f, 12f, 20.6f)
+        line(8.8f, 20.6f, 15.2f, 20.6f)
     }),
     CHAT({
-        loop(6f, 4.5f, 18f, 4.5f, 20.5f, 7.5f, 20.5f, 13.5f, 18f, 16f, 11.5f, 16f, 7f, 20f, 7.8f, 16f, 6f, 16f, 3.5f, 13.5f, 3.5f, 7.5f)
-        line(8f, 9f, 16f, 9f)
-        line(8f, 12.3f, 13.5f, 12.3f)
+        strokePath.apply {
+            val u = unit
+            moveTo(20.5f * u, 11.4f * u)
+            cubicTo(20.5f * u, 15.7f * u, 16.7f * u, 18.8f * u, 12f * u, 18.8f * u)
+            cubicTo(10.5f * u, 18.8f * u, 9.1f * u, 18.5f * u, 7.9f * u, 17.9f * u)
+            lineTo(3.8f * u, 19.6f * u)
+            lineTo(5.1f * u, 15.6f * u)
+            cubicTo(4.1f * u, 14.3f * u, 3.5f * u, 12.9f * u, 3.5f * u, 11.4f * u)
+            cubicTo(3.5f * u, 7.1f * u, 7.3f * u, 4f * u, 12f * u, 4f * u)
+            cubicTo(16.7f * u, 4f * u, 20.5f * u, 7.1f * u, 20.5f * u, 11.4f * u)
+            close()
+        }
+        line(8.6f, 10.2f, 15.4f, 10.2f)
+        line(8.6f, 13.2f, 13.2f, 13.2f)
     }),
     GEAR({
-        val xy = FloatArray(48)
-        for (k in 0 until 8) {
-            val c = k * 45f
-            val pts = floatArrayOf(c - 22.5f, 7.2f, c - 11f, 9.8f, c + 11f, 9.8f)
-            for (p in 0..2) {
+        val teeth = 8
+        val outerR = 9.4f
+        val innerR = 7.4f
+        val xy = FloatArray(teeth * 4 * 2)
+        for (i in 0 until teeth) {
+            val baseDeg = i * (360f / teeth)
+            val pts = floatArrayOf(
+                baseDeg - 17f, innerR,
+                baseDeg - 9f, outerR,
+                baseDeg + 9f, outerR,
+                baseDeg + 17f, innerR,
+            )
+            for (p in 0..3) {
                 val a = pts[p * 2] * PI.toFloat() / 180f
-                xy[(k * 3 + p) * 2] = 12f + cos(a) * pts[p * 2 + 1]
-                xy[(k * 3 + p) * 2 + 1] = 12f + sin(a) * pts[p * 2 + 1]
+                xy[(i * 4 + p) * 2] = 12f + cos(a) * pts[p * 2 + 1]
+                xy[(i * 4 + p) * 2 + 1] = 12f + sin(a) * pts[p * 2 + 1]
             }
         }
         polygon(*xy)
-        circle(12f, 12f, 3.2f)
+        circle(12f, 12f, 3.1f)
     }),
     LIST({
-        line(3.8f, 6.2f, 5.6f, 8f, 8.6f, 4.6f)
-        line(11.5f, 6.5f, 20.5f, 6.5f)
-        line(3.8f, 12.2f, 5.6f, 14f, 8.6f, 10.6f)
-        line(11.5f, 12.5f, 20.5f, 12.5f)
-        circle(6f, 18.5f, 1.6f)
-        line(11.5f, 18.5f, 18f, 18.5f)
+        polyline(3.8f, 6.6f, 5.4f, 8.2f, 8.5f, 4.9f)
+        line(11.4f, 6.6f, 20.2f, 6.6f)
+        polyline(3.8f, 12.2f, 5.4f, 13.8f, 8.5f, 10.5f)
+        line(11.4f, 12.2f, 20.2f, 12.2f)
+        circle(5.9f, 18f, 1.3f, fill = true)
+        line(11.4f, 18f, 20.2f, 18f)
     }),
     SEND({
-        line(12f, 20f, 12f, 5f)
-        line(6f, 11f, 12f, 4.8f, 18f, 11f)
+        line(12f, 19.2f, 12f, 5f)
+        polyline(6.2f, 10.8f, 12f, 4.8f, 17.8f, 10.8f)
     }),
     PLUS({
-        line(12f, 5f, 12f, 19f)
-        line(5f, 12f, 19f, 12f)
+        line(12f, 5.2f, 12f, 18.8f)
+        line(5.2f, 12f, 18.8f, 12f)
     }),
     CLOSE({
-        line(6.5f, 6.5f, 17.5f, 17.5f)
-        line(17.5f, 6.5f, 6.5f, 17.5f)
+        line(6.4f, 6.4f, 17.6f, 17.6f)
+        line(17.6f, 6.4f, 6.4f, 17.6f)
     }),
-    CHECK({ line(5f, 12.5f, 10f, 17.2f, 19f, 7f) }),
+    CHECK({
+        polyline(5f, 12.4f, 9.8f, 17.2f, 19f, 7.2f)
+    }),
     TRASH({
-        line(4f, 7f, 20f, 7f)
-        line(9f, 7f, 10f, 4f, 14f, 4f, 15f, 7f)
-        line(6.2f, 7f, 7.6f, 20f, 16.4f, 20f, 17.8f, 7f)
-        line(10.2f, 11f, 10.4f, 16.5f)
-        line(13.8f, 11f, 13.6f, 16.5f)
+        line(4.5f, 7f, 19.5f, 7f)
+        polyline(9f, 7f, 9.8f, 4.2f, 14.2f, 4.2f, 15f, 7f)
+        polyline(6.4f, 7f, 7.4f, 19.6f, 16.6f, 19.6f, 17.6f, 7f)
+        line(10.3f, 10.8f, 10.3f, 16f)
+        line(13.7f, 10.8f, 13.7f, 16f)
     }),
-    PLAY({ polygon(8f, 5f, 19f, 12f, 8f, 19f) }),
+    PLAY({
+        fillPolygon(7.5f, 5.2f, 18.8f, 12f, 7.5f, 18.8f)
+    }),
     PAUSE({
-        line(9f, 6f, 9f, 18f)
-        line(15f, 6f, 15f, 18f)
+        line(8.8f, 5.8f, 8.8f, 18.2f)
+        line(15.2f, 5.8f, 15.2f, 18.2f)
     }),
-    /** Clockwise: the arrowhead sits at the end of the arc and points the way it turns. */
     REFRESH({
-        arc(12f, 12f, 7.5f, 20f, 290f, 13)
-        line(12.7f, 1.7f, 14.6f, 5f, 11f, 6.3f)
+        arc(12f, 12f, 7.2f, 30f, 285f)
+        polyline(17.1f, 3.6f, 17.1f, 6.9f, 13.8f, 6.9f)
     }),
     BELL({
-        loop(12f, 4.5f, 17f, 7.5f, 17.5f, 13.5f, 19.5f, 17f, 4.5f, 17f, 6.5f, 13.5f, 7f, 7.5f)
-        arc(12f, 18.5f, 2.2f, 10f, 170f, 5)
-        line(12f, 2.5f, 12f, 4.4f)
+        strokePath.apply {
+            val u = unit
+            moveTo(18f * u, 15.6f * u)
+            lineTo(18f * u, 10.2f * u)
+            cubicTo(18f * u, 6.8f * u, 15.4f * u, 4.4f * u, 12f * u, 4.4f * u)
+            cubicTo(8.6f * u, 4.4f * u, 6f * u, 6.8f * u, 6f * u, 10.2f * u)
+            lineTo(6f * u, 15.6f * u)
+            lineTo(4.2f * u, 17.4f * u)
+            lineTo(19.8f * u, 17.4f * u)
+            close()
+        }
+        line(12f, 2.8f, 12f, 4.3f)
+        arc(12f, 18.4f, 2.2f, 10f, 160f)
     }),
     HOURGLASS({
-        line(6.5f, 3.5f, 17.5f, 3.5f)
-        line(6.5f, 20.5f, 17.5f, 20.5f)
-        curve(8f, 3.8f, 8.6f, 8.5f, 12f, 12f, 15.4f, 15.5f, 16f, 20.2f)
-        curve(16f, 3.8f, 15.4f, 8.5f, 12f, 12f, 8.6f, 15.5f, 8f, 20.2f)
+        line(6.5f, 3.6f, 17.5f, 3.6f)
+        line(6.5f, 20.4f, 17.5f, 20.4f)
+        cubic(8f, 3.8f, 8f, 8.8f, 12f, 11.6f, 12f, 12f)
+        cubic(12f, 12f, 12f, 12.4f, 16f, 15.2f, 16f, 20.2f)
+        cubic(16f, 3.8f, 16f, 8.8f, 12f, 11.6f, 12f, 12f)
+        cubic(12f, 12f, 12f, 12.4f, 8f, 15.2f, 8f, 20.2f)
     }),
     STOPWATCH({
-        circle(12f, 13.5f, 7.5f)
-        line(10f, 3f, 14f, 3f)
-        line(12f, 3.2f, 12f, 5.8f)
-        line(12f, 13.5f, 14.8f, 10.6f)
+        circle(12f, 13.4f, 7.2f)
+        line(9.6f, 3.2f, 14.4f, 3.2f)
+        line(12f, 3.4f, 12f, 6.2f)
+        line(12f, 13.4f, 14.8f, 10.6f)
     }),
     CART({
-        line(2.8f, 5f, 5.8f, 5f, 8f, 15f, 18f, 15f, 20.3f, 8f, 6.8f, 8f)
-        circle(9f, 19f, 1.5f)
-        circle(17f, 19f, 1.5f)
+        polyline(3f, 5f, 5.8f, 5f, 8.1f, 14.8f, 17.8f, 14.8f, 20.2f, 8f, 6.8f, 8f)
+        circle(9.2f, 18.8f, 1.4f, fill = true)
+        circle(16.8f, 18.8f, 1.4f, fill = true)
     }),
     BACK({
-        line(19.5f, 12f, 5f, 12f)
-        line(11f, 6f, 5f, 12f, 11f, 18f)
+        line(19f, 12f, 5.4f, 12f)
+        polyline(11.2f, 6.2f, 5.4f, 12f, 11.2f, 17.8f)
     }),
     SNOOZE({
-        line(5f, 7f, 11f, 7f, 5f, 13f, 11f, 13f)
-        line(13.5f, 12.5f, 18.5f, 12.5f, 13.5f, 17.5f, 18.5f, 17.5f)
+        polyline(4.5f, 7.2f, 10.5f, 7.2f, 4.5f, 13.2f, 10.5f, 13.2f)
+        polyline(13.8f, 12.2f, 19.2f, 12.2f, 13.8f, 17.6f, 19.2f, 17.6f)
     }),
     CLOCK({
-        circle(12f, 12f, 8.5f)
-        line(12f, 7f, 12f, 12f, 15.5f, 14f)
+        circle(12f, 12f, 8.4f)
+        polyline(12f, 7.2f, 12f, 12f, 15.6f, 14f)
     }),
     SPEAKER({
-        polygon(4f, 9.5f, 8f, 9.5f, 13f, 5f, 13f, 19f, 8f, 14.5f, 4f, 14.5f)
-        arc(13f, 12f, 4.5f, -45f, 45f, 5)
-        arc(13f, 12f, 8f, -45f, 45f, 6)
+        polygon(4.2f, 9.6f, 8.2f, 9.6f, 13f, 5.2f, 13f, 18.8f, 8.2f, 14.4f, 4.2f, 14.4f)
+        arc(13.2f, 12f, 4.2f, -45f, 90f)
+        arc(13.2f, 12f, 7.6f, -48f, 96f)
     }),
     SPARK({
-        polygon(12f, 3f, 14f, 10f, 21f, 12f, 14f, 14f, 12f, 21f, 10f, 14f, 3f, 12f, 10f, 10f)
+        fillPolygon(12f, 3.4f, 14f, 10f, 20.6f, 12f, 14f, 14f, 12f, 20.6f, 10f, 14f, 3.4f, 12f, 10f, 10f)
+    }),
+    CHEVRON_RIGHT({
+        polyline(9.2f, 6.2f, 15f, 12f, 9.2f, 17.8f)
     }),
 }
 
-/** One hand-drawn icon. Decorative unless [contentDescription] is given. */
+/** Clean vector icon; decorative unless [contentDescription] is supplied. */
 @Composable
 fun SketchIcon(
     icon: DinaIcon,
@@ -181,11 +231,16 @@ fun SketchIcon(
     val described = if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier
     Spacer(
         modifier.size(size).then(described).drawWithCache {
-            val path = Path()
+            val strokePath = Path()
+            val fillPath = Path()
             val unit = this.size.minDimension / 24f
-            val width = maxOf(unit * 2f, 1.5f * density)
-            IconPen(Sketcher(), path, unit, width).apply(icon.draw)
-            onDrawBehind { drawPath(path, tint) }
+            val strokeWidth = maxOf(unit * 1.9f, 1.6f * density)
+            IconPen(strokePath, fillPath, unit).apply(icon.draw)
+            val strokeStyle = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            onDrawBehind {
+                if (!fillPath.isEmpty) drawPath(fillPath, tint)
+                if (!strokePath.isEmpty) drawPath(strokePath, tint, style = strokeStyle)
+            }
         },
     )
 }

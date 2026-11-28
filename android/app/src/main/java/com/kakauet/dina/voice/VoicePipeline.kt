@@ -116,10 +116,13 @@ class VoicePipeline(
                     VoiceState.ACTIVATED, VoiceState.FOLLOW_UP, VoiceState.LISTENING -> {
                         when (val event = vad.accept(frame, count, now)) {
                             FastVad.Event.SpeechStarted -> { store.setState(VoiceState.LISTENING); prepareBrain() }
-                            is FastVad.Event.SpeechEnded -> turnJob = scope.launch { processUtterance(event.pcm, event.speechEndNs, event.detectedNs) }
+                            is FastVad.Event.SpeechEnded -> {
+                                store.setState(VoiceState.TRANSCRIBING)
+                                turnJob = scope.launch { processUtterance(event.pcm, event.speechEndNs, event.detectedNs) }
+                            }
                             FastVad.Event.None -> Unit
                         }
-                        if (!vad.speaking && now >= activeDeadline()) endSession()
+                        if (!isTurnActive && !vad.speaking && now >= activeDeadline()) endSession()
                     }
                     else -> Unit // During inference and TTS the microphone is intentionally ignored.
                 }
@@ -146,6 +149,7 @@ class VoicePipeline(
     /** Measures the whole SLM + voice path on device without using the microphone. */
     fun runBenchmark() {
         if (isTurnActive || controller.isBusy) return
+        stopListening()
         val startedNs = System.nanoTime()
         val cpuStarted = android.os.Process.getElapsedCpuTime()
         turnJob = scope.launch {
@@ -396,8 +400,8 @@ class VoicePipeline(
             val generation = ++nativeGeneration
             nativeStartedNs = System.nanoTime()
             nativeSpeechEndNs = 0L
-            recognizer.setRecognitionListener(recognitionListener(generation))
-            store.setState(VoiceState.ACTIVATED)
+            recognizer.setRecognitionListener(recognitionListener(generation, state))
+            store.setState(state)
             recognizer.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-ES")
@@ -417,10 +421,10 @@ class VoicePipeline(
         if (SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else null
     }.getOrNull()
 
-    private fun recognitionListener(generation: Long) = object : RecognitionListener {
+    private fun recognitionListener(generation: Long, waitingState: VoiceState) = object : RecognitionListener {
         private fun isCurrent() = generation == nativeGeneration
 
-        override fun onReadyForSpeech(params: Bundle?) { if (isCurrent()) store.setState(VoiceState.ACTIVATED) }
+        override fun onReadyForSpeech(params: Bundle?) { if (isCurrent()) store.setState(waitingState) }
         override fun onBeginningOfSpeech() {
             if (!isCurrent()) return
             store.setState(VoiceState.LISTENING)

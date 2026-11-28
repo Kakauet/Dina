@@ -618,6 +618,8 @@ object SayFilter {
         "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce", "trece", "catorce",
         "quince", "veinte", "treinta", "cuarenta", "cincuenta", "sesenta", "setenta", "ochenta", "noventa", "cien", "ciento", "mil",
     )
+    // Folded Spanish labels that collapse onto ultra-common unaccented function words ("té" -> "te").
+    private val ACCENT_SENSITIVE = setOf("te", "si", "se", "de", "tu", "mi", "el", "mas")
 
     fun accept(text: String?, names: Collection<String>, chatOnly: Boolean = false): String? {
         val clean = text?.let(Texts::clean)?.takeIf { it.isNotEmpty() } ?: return null
@@ -628,8 +630,16 @@ object SayFilter {
         if (!chatOnly && (clean.any { it.isDigit() } || words.any { it in NUMBER_WORDS })) return null
         if (SpanishText.times(SpanishText.normalize(clean)).isNotEmpty()) return null
         val normalized = SpanishText.normalize(clean)
-        if (names.any { name -> SpanishText.mentionsPhrase(normalized, name) }) return null
+        if (names.any { name -> mentionsUserItem(clean, normalized, name) }) return null
         if (SpanishText.successClaim(clean) != SpanishText.Claim.NONE) return null
         return clean
+    }
+
+    private fun mentionsUserItem(clean: String, normalized: String, name: String): Boolean {
+        val key = SpanishText.key(name) ?: return false
+        if (key !in ACCENT_SENSITIVE) return SpanishText.mentionsPhrase(normalized, name)
+        val raw = name.lowercase().trim()
+        if (raw == key) return Regex("\\b(?:el|del|un|una|de|tu|mi) ${Regex.escape(key)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(clean)
+        return Regex("(?<!\\p{L})${Regex.escape(raw)}(?!\\p{L})", RegexOption.IGNORE_CASE).containsMatchIn(clean)
     }
 }

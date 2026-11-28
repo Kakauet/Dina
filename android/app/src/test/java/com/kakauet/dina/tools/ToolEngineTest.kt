@@ -300,4 +300,22 @@ class ToolEngineTest {
         assertEquals(t.zone, snapshot.zone)
         assertEquals(50, snapshot.volume.percent)
     }
+
+    @Test
+    fun addingTimeGrowsTimerDurationWhenTotalExceedsOriginalDuration() {
+        t.ok(TimerCommand.Create(10 * MINUTE, "pasta"))
+        t.advance(4 * MINUTE)
+        val withinOriginal = timer(t.ok(TimerCommand.Update(Target(id = "t1"), TimerChange.Add(2 * MINUTE))))
+        assertEquals(8 * MINUTE, withinOriginal.remainingAt(t.now))
+        assertEquals(10 * MINUTE, withinOriginal.durationMs)
+
+        val extended = timer(t.ok(TimerCommand.Update(Target(id = "t1"), TimerChange.Add(5 * MINUTE))))
+        assertEquals(13 * MINUTE, extended.remainingAt(t.now))
+        assertEquals(13 * MINUTE, extended.durationMs)
+
+        t.advance(13 * MINUTE)
+        val revived = timer(t.ok(TimerCommand.Update(Target(id = "t1"), TimerChange.Add(5 * MINUTE))))
+        assertEquals(TimerStatus.RUNNING, revived.status)
+        assertEquals(5 * MINUTE, revived.durationMs)
+    }
 }

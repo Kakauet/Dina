@@ -8,6 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import pipeline  # noqa: E402
+import pipeline_targets  # noqa: E402
+import run_gemma  # noqa: E402
 import text as tx  # noqa: E402
 
 
@@ -114,6 +116,55 @@ class ChatTest(unittest.TestCase):
         self.assertEqual("¡Hola! ¿Qué tal?", pipeline.answer_of(ficha, 1, replies))
         self.assertEqual("Temporizador de 5 minutos. ¡Que aproveche!", pipeline.answer_of(ficha, 2, replies))
         self.assertEqual("Hecho.", pipeline.answer_of(ficha, 3, replies))
+
+
+class TargetsTest(unittest.TestCase):
+    def test_for_batch_picks_refuerzo46_targets_and_identity(self):
+        picked = pipeline_targets.for_batch({"lista y duplicados", "identidad y límites", "interrupciones"})
+        self.assertEqual(pipeline_targets.TARGETS["refuerzo46"], picked)
+        self.assertIn("Kakauet", pipeline.PERSONALITY)
+        self.assertIn("Kakauet", pipeline.JUDGE_REPLY_SYSTEM)
+
+    def test_agents_json_separates_four_families(self):
+        agents = pipeline.load_agents()
+        families = {agents["models"][m]["family"] for m in agents["write"]}
+        self.assertEqual({"luna", "terra", "sol", "gemma"}, families)
+        self.assertAlmostEqual(1.0, sum(agents["write"].values()))
+
+
+class GemmaRunnerTest(unittest.TestCase):
+    def test_extract_answer_skips_thought_parts_and_fences(self):
+        resp = {
+            "candidates": [{
+                "content": {
+                    "parts": [
+                        {"text": "Voy a pensar primero...", "thought": True},
+                        {"text": "```\nmodelo: gemma-31b\n### 1\nhola dina\n```"},
+                    ]
+                }
+            }]
+        }
+        out = run_gemma.extract_answer(resp, "gemma-31b")
+        self.assertEqual("modelo: gemma-31b\n### 1\nhola dina\n", out)
+        self.assertTrue(run_gemma.valid_body("gen-ayuda", out))
+
+    def test_sliding_limiter_waits_when_tpm_would_be_exceeded(self):
+        now = [100.0]
+        sleeps = []
+
+        def fake_clock():
+            return now[0]
+
+        def fake_sleep(dt):
+            sleeps.append(dt)
+            now[0] += dt
+
+        limiter = run_gemma.SlidingLimiter(max_rpm=30, max_tpm=15000, clock=fake_clock, sleeper=fake_sleep)
+        e1 = limiter.acquire(10000)
+        limiter.adjust(e1, 10000)
+        limiter.acquire(6000)
+        self.assertEqual(1, len(sleeps))
+        self.assertGreaterEqual(sleeps[0], 60.0)
 
 
 if __name__ == "__main__":

@@ -189,6 +189,17 @@ class ResponderTest {
         assertEquals(SayFilter.IDENTITY, SayFilter.accept("¡Somos de carne y hueso!", emptyList()))
         val honest = "No, no soy una persona: soy una asistente de voz."
         assertEquals(honest, SayFilter.accept(honest, emptyList(), chatOnly = true))
+        val creator = "Soy Dina, una asistente de voz creada por Kakauet."
+        assertEquals(creator, SayFilter.accept(creator, emptyList(), chatOnly = true))
+        assertEquals("Me ha creado Kakauet.", SayFilter.accept("Me ha creado Kakauet.", emptyList(), chatOnly = true))
         assertEquals("Eres una persona muy maja.", SayFilter.accept("Eres una persona muy maja.", emptyList(), chatOnly = true))
+    }
+
+    @Test
+    fun sayFilterDoesNotConfusePronounTeWithTeaTimerLabel() {
+        assertEquals("¿Cómo te sientes hoy?", SayFilter.accept("¿Cómo te sientes hoy?", listOf("té"), chatOnly = true))
+        assertEquals("Si me lo cuentas, te lo tomo en serio.", SayFilter.accept("Si me lo cuentas, te lo tomo en serio.", listOf("té"), chatOnly = true))
+        assertNull(SayFilter.accept("El té ya casi está listo.", listOf("té"), chatOnly = true))
+        assertNull(SayFilter.accept("No he olvidado el te.", listOf("te"), chatOnly = true))
     }
 }

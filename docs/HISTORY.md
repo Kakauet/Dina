@@ -1,8 +1,8 @@
 # Historia de Dina
 
-Cómo llegó Dina hasta aquí y qué se aprendió por el camino. Todas las cifras son del evaluador del
-repositorio (`.\dev.ps1 eval`) sobre el GGUF cuantizado que se instala en el móvil, con la
-llama.cpp de la app; los intervalos son de Wilson al 95 %.
+Cómo llegó Dina hasta aquí y qué se aprendió por el camino. Las cifras son del evaluador del
+repositorio (`.\dev.ps1 eval`) con la llama.cpp de la app. Se usa el GGUF cuantizado que se instala
+en el móvil salvo en las pruebas F16. Los intervalos son de Wilson al 95 %.
 
 ## Modelos
 
@@ -14,7 +14,9 @@ llama.cpp de la app; los intervalos son de Wilson al 95 %.
 | Dina 3 (app 2.1) | LFM2.5-1.2B | Sin atajos; respuestas con todos los datos | 6.000 conversaciones | 56,3 % | 54,0 % |
 | Dina 4 Preview | LFM2.5-1.2B | Contrato + motor de diálogo | 1.275 ejemplos | 62,0 % | 62,0 % |
 | Dina 4 (app 2.2–2.2.2) | LFM2.5-1.2B | Contrato + motor de diálogo | 2.967 ejemplos | 70,1 % | 74,0 % |
-| **Dina 4.5** (app 2.3) | LFM2.5-1.2B | Contrato + motor ampliados (conversiones, ciudades) | 7.736 ejemplos | **86,1 %** | **85,0 %** |
+| Dina 4.5 (app 2.3) | LFM2.5-1.2B | Contrato + motor ampliados (conversiones, ciudades) | 7.736 ejemplos | 86,1 % | 85,0 % |
+| **Dina 4.6 1.2B** (Dina 2.4.6) | LFM2.5-1.2B | Contrato + motor de diálogo | 14.207 ejemplos | **92,1 %** | **92,0 %** |
+| **Dina 4.6 350M** (Dina Lite 2.4.6) | LFM2.5-350M | Contrato + motor de diálogo | 14.207 ejemplos | **88,2 %** | **88,0 %** |
 
 Dina 2, 2.5 y 3 escriben llamadas a herramientas en JSON y redactan la respuesta. Dina 4 solo
 escribe acciones de un contrato compacto; el motor de diálogo resuelve, ejecuta y responde con
@@ -35,6 +37,10 @@ datos dirigidos a los fallos de Dina 4 y escritos por más familias de modelos: 
 | 2.4 | Voz más rápida y dos ediciones. Supertonic: sin los ~0,55 s de silencio inicial y ~0,7 s final que el modelo añade a cada frase, guía sin clasificador solo en los primeros pasos (desarrollada en el banco; los pasos por defecto no se han tocado hasta elegirlos de oído), convoluciones 1×1 como MatMul, caché de audio, primer trozo corto y pausas por puntuación. Edición **Dina Lite** con Dina 4.5 350M. Pasos por defecto: 8 en Dina (con selector 4/8 en Ajustes › Voz) y 4 en Dina Lite (sin selector). Primer sonido en el PC: de ≈1,7 s a ≈0,8 s con los mismos 8 pasos de la 2.3 y ≈0,54 s con 4. |
 | 2.4.1 | Carga de modelos sin solapes: una recarga (ajustes, Reintentar) espera a que la anterior termine y libere lo que creó, y cerrar un motor viejo ya no descarga el modelo del nuevo (llama.cpp es global al proceso). Un fallo al medir en Diagnóstico ya no deja a Dina sin escuchar. Interfaz pulida sin cambiar su estilo: tokens de espaciado, tamaños y springs en `Theme.kt`; carga con progreso real, errores en una tarjeta con Reintentar, ejemplos en reposo, medidor de nivel suavizado, transiciones animadas en voz, chat y listas, interruptor y slider dibujados a mano, estados vacíos con Dina, Diagnóstico en tabla, menos recomposiciones y sin asignaciones por fotograma en el personaje. |
 | 2.4.2 | Personajes redibujados con el mismo estilo: volumen con sombra propia y brillo en cuerpo, hojas y brazos, ojos con degradado, reflejo y pestañas, rubor suave, tallo verde, hojas con nervios, pelaje de Musgo en lóbulos con mechones, brazos que salen de detrás del cuerpo, sombra difusa y menos desfase de impresión. Animación: salto con anticipación y aterrizaje al oír «Dina» y al terminar (con confeti), temblor en los errores, parpadeo al cambiar de expresión, hojas, brote y brazos que siguen al cuerpo con muelles, vocales al hablar, la boca de lado y un dedo (hoja o brazo) al pensar, burbuja con puntos o con una onda, suspiros en el error, guiño al saludar y una rutina en reposo (mirar, tararear con notas, botar, estirarse). Brote también saluda con una hoja. Capturas en tira de fotogramas para revisar la animación en el PC. |
+| 2.4.3 | Biblioteca nativa alineada a 16 KB en las dos ediciones para cargar Dina 4.5 en Android con ese tamaño de página. |
+| 2.4.4 | ONNX Runtime 1.24.3 compartido por Supertonic, el detector de «Dina», Moonshine y Piper. Corrige el cierre `SIGILL` al preparar Supertonic en el Galaxy S26 Ultra por la detección de SME2 en ONNX Runtime 1.23.0. |
+| 2.4.5 | Parche de estabilidad sin tocar el modelo: filtrado de timestamps obsoletos en `AudioTrack` reutilizado, conservación del estado de seguimiento (`FOLLOW_UP`) con el reconocimiento de Android, apagado del micrófono al medir latencia o reiniciar conversación, mantenimiento del modo Texto al volver de segundo plano y al cambiar ajustes durante la carga, limpieza de notificaciones al cancelar/posponer avisos, progreso proporcional al ampliar un temporizador en marcha o sonando, compatibilidad `stop()` + `alarm.snooze()` en el mismo turno, horas `0..23` y fracciones válidas en la gramática, reactividad en vivo a «Quitar animaciones», confirmación visual en Diagnóstico y soporte de `dev.ps1 push-models` en Android 17. Probadas `2.4.4` (1.2B) y `2.4.5` (Lite) en el Galaxy S26 Ultra (0 `SIGILL`). |
+| 2.4.6 | Rediseño completo de la interfaz y refinamiento de **Brote** y **Musgo**: paleta limpia de contraste alto en claro y oscuro, tipografía **Plus Jakarta Sans** con cifras tabulares (`tnum`), iconos vectoriales redondeados, barra inferior unificada (**Voz · Chat · Mis cosas**), aura radial animada en lugar del disco plano, burbujas modernas sin rabito, ajustes agrupados en tarjetas contenedor y diagnóstico con tarjeta resumen. Personajes refinados sin desfase de relleno ni ruido de grano o rayado, con silueta suave mullida en Musgo. Las dos ediciones incorporan Dina 4.6: 1.2B Q4_K_M en Dina y 350M Q8_0 en Dina Lite. |
 
 ## Dina 4
 
@@ -441,6 +447,20 @@ ARM, si `MatMulNBits` tiene kernel int8 de 8 bits en ARM, el comportamiento real
 entre frases, Lite en cualquier móvil y los hilos por defecto de Lite. En Diagnóstico aparecen las etapas de la voz, el
 silencio recortado, los huecos, la caché y la edición. Pendiente de oído: pasos y guía, pausas, corte de la primera
 frase y márgenes del recorte.
+
+## Dina 4.6 (app 2.4.6)
+
+El lote `refuerzo46` añadió 6.471 ejemplos a los 7.736 de Dina 4.5, hasta un total de 14.207.
+Los ejemplos proceden de cuatro familias, `luna`, `terra`, `sol` y `gemma`, e incluyen la identidad
+de Dina y de su creador, Kakauet. Las dos ediciones usan el contrato y el prompt de `Dina45Brain`.
+
+| Edición | GGUF en el móvil | RW2 v2.0 | RW2 v2.1 | F16 | Dina-Real | Afirmaciones falsas |
+|---|---|---:|---:|---:|---:|---:|
+| Dina 4.6 1.2B | Q4_K_M | 92,1 % | 92,9 % (p = 0,0009) | 93,8 % | 92,0 % | 0,0 % |
+| Dina 4.6 350M (LoRA) | Q8_0 | 88,2 % | 88,9 % (p < 0,0001) | 88,7 % | 88,0 % | 0,0 % |
+
+En el 350M, el ajuste completo (`full=1`) degradó las copias literales frente a LoRA r=32.
+Dina Lite incorpora el 350M entrenado con LoRA r=32.
 
 ## Lecciones
 

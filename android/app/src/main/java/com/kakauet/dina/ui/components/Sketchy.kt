@@ -13,76 +13,40 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.kakauet.dina.ui.character.Line
-import com.kakauet.dina.ui.character.Sketcher
 import com.kakauet.dina.ui.theme.Dina
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.hypot
-import kotlin.math.sin
 
-/** Where a speech bubble points. */
+/** Corner style for speech bubbles (asymmetric corner instead of pointed triangular tails). */
 enum class Tail { NONE, TOP_START, BOTTOM_START, BOTTOM_END }
 
-/**
- * A hand-drawn rounded rectangle of [w] × [h] px as a dense closed line, optionally with a
- * speech-bubble [tail] that sticks out of the box. The same [seed] always draws the same wobble.
- */
-internal fun Sketcher.roundRect(w: Float, h: Float, r: Float, density: Float, tail: Tail = Tail.NONE, seed: Int = 1): Line {
-    val rr = r.coerceAtMost(minOf(w, h) / 2f)
-    val step = 5f * density
-    val t = 12f * density
-    val base = 18f * density
-    fun edge(x0: Float, y0: Float, x1: Float, y1: Float) {
-        val n = maxOf(1, (hypot(x1 - x0, y1 - y0) / step).toInt())
-        for (i in 0 until n) point(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n)
+internal fun bubbleRoundRect(w: Float, h: Float, r: Float, smallR: Float, tail: Tail): RoundRect {
+    val maxR = minOf(w, h) / 2f
+    val cr = CornerRadius(r.coerceAtMost(maxR))
+    val tip = CornerRadius(smallR.coerceAtMost(maxR))
+    val rect = Rect(0f, 0f, w, h)
+    return when (tail) {
+        Tail.NONE -> RoundRect(rect, cr, cr, cr, cr)
+        Tail.TOP_START -> RoundRect(rect, topLeft = tip, topRight = cr, bottomRight = cr, bottomLeft = cr)
+        Tail.BOTTOM_START -> RoundRect(rect, topLeft = cr, topRight = cr, bottomRight = cr, bottomLeft = tip)
+        Tail.BOTTOM_END -> RoundRect(rect, topLeft = cr, topRight = cr, bottomRight = tip, bottomLeft = cr)
     }
-    fun arc(cx: Float, cy: Float, from: Float) {
-        val n = maxOf(3, (rr * PI.toFloat() / 2f / step).toInt())
-        for (i in 0 until n) {
-            val a = (from + 90f * i / n) * PI.toFloat() / 180f
-            point(cx + cos(a) * rr, cy + sin(a) * rr)
-        }
-    }
-    begin()
-    arc(rr, rr, 180f)
-    if (tail == Tail.TOP_START) {
-        val a = rr + 10f * density
-        edge(rr, 0f, a, 0f); edge(a, 0f, a - 3f * density, -t); edge(a - 3f * density, -t, a + base, 0f)
-        edge(a + base, 0f, w - rr, 0f)
-    } else edge(rr, 0f, w - rr, 0f)
-    arc(w - rr, rr, 270f)
-    edge(w, rr, w, h - rr)
-    arc(w - rr, h - rr, 0f)
-    when (tail) {
-        Tail.BOTTOM_END -> {
-            val a = w - rr - 2f * density
-            edge(w - rr, h, a, h); edge(a, h, a + 6f * density, h + t); edge(a + 6f * density, h + t, a - base, h)
-            edge(a - base, h, rr, h)
-        }
-        Tail.BOTTOM_START -> {
-            val a = rr + 2f * density
-            edge(w - rr, h, a + base, h); edge(a + base, h, a - 6f * density, h + t); edge(a - 6f * density, h + t, a, h)
-            edge(a, h, rr, h)
-        }
-        else -> edge(w - rr, h, rr, h)
-    }
-    arc(rr, h - rr, 90f)
-    edge(0f, h - rr, 0f, rr)
-    wobble(0.9f * density, seed, wavelength = 14f)
-    return polyline(closed = true)
 }
 
 /**
- * Hand-drawn background: an off-register [shadow] block, the [fill] and an ink [outline].
- * Paths are cached per size and colors, so recomposing the content does not rebuild them.
+ * Clean vector card/control background with hairline border and optional subtle drop shadow.
+ * Keeps the shared signature across screens while replacing wobbly comic strokes with crisp shapes.
  */
 @Composable
 fun Modifier.sketchBackground(
@@ -97,57 +61,68 @@ fun Modifier.sketchBackground(
 ): Modifier = this.then(
     remember(fill, outline, shadow, radius, tail, stroke, shadowOffset, seed) {
         Modifier.drawWithCache {
-            val sk = Sketcher()
-            val line = sk.roundRect(size.width, size.height, radius.toPx(), density, tail, seed)
-            val fillPath = Path().also { sk.fill(it, line) }
-            val ink = Path()
-            if (outline != null) sk.brush(ink, stroke.toPx(), seed, line, variation = 0.35f, weight = 0.6f)
-            val offset = shadowOffset.toPx()
+            val r = radius.toPx()
+            val smallR = minOf(r, 6.dp.toPx())
+            val strokePx = stroke.toPx()
+            val rr = bubbleRoundRect(size.width, size.height, r, smallR, tail)
+            val fillPath = Path().apply { addRoundRect(rr) }
+            val borderStroke = if (outline != null && strokePx > 0f) Stroke(width = strokePx) else null
             onDrawBehind {
-                if (shadow != null) translate(offset, offset * 1.15f) { drawPath(fillPath, shadow) }
                 drawPath(fillPath, fill)
-                if (outline != null) drawPath(ink, outline)
+                if (outline != null && borderStroke != null) {
+                    drawPath(fillPath, outline, style = borderStroke)
+                }
             }
         }
     },
 )
 
-/** A wobbly circle as a closed line (for halos and rings). */
-internal fun Sketcher.circle(cx: Float, cy: Float, r: Float, jitter: Float, seed: Int, points: Int = 12): Line =
-    ellipse(cx, cy, r, r, points, phase = seed * 0.37f).jitter(jitter, seed).curve(closed = true, steps = 6)
-
 @Composable
 fun Halo(color: Color, shadow: Color, outline: Color?, modifier: Modifier = Modifier) = Halo({ color }, shadow, outline, modifier)
 
-/** Hand-drawn disk with an off-register shadow, used behind the character. [color] is read in the draw phase, so it can animate. */
+/**
+ * Ambient luminous aura behind Dina instead of a flat sticker circle.
+ * [color] and [outline] are read in the draw phase so idle/listening/speaking transitions animate smoothly.
+ */
 @Composable
 fun Halo(color: () -> Color, shadow: Color, outline: Color?, modifier: Modifier = Modifier) {
     val fill by rememberUpdatedState(color)
+    val tintOutline by rememberUpdatedState(outline)
     Spacer(
-        modifier.then(
-            remember(shadow, outline) {
-                Modifier.drawWithCache {
-                    val sk = Sketcher()
-                    val r = size.minDimension / 2f * 0.94f
-                    val line = sk.circle(size.width / 2f, size.height / 2f, r, r * 0.012f, 7, points = 14)
-                    val disk = Path().also { sk.fill(it, line) }
-                    val ink = Path()
-                    if (outline != null) sk.brush(ink, 1.6f * density, 8, line, variation = 0.5f)
-                    val offset = r * 0.035f
-                    onDrawBehind {
-                        translate(offset, offset) { drawPath(disk, shadow) }
-                        drawPath(disk, fill())
-                        if (outline != null) drawPath(ink, outline)
-                    }
+        modifier.drawWithCache {
+            val strokePx = 1.5.dp.toPx()
+            onDrawBehind {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val radius = size.minDimension / 2f
+                val base = fill()
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0.0f to base.copy(alpha = 0.72f),
+                        0.52f to base.copy(alpha = 0.42f),
+                        0.80f to base.copy(alpha = 0.14f),
+                        1.0f to Color.Transparent,
+                        center = center,
+                        radius = radius,
+                    ),
+                    radius = radius,
+                    center = center,
+                )
+                val ring = tintOutline
+                if (ring != null && ring.alpha > 0.01f) {
+                    drawCircle(
+                        color = ring,
+                        radius = radius * 0.86f,
+                        center = center,
+                        style = Stroke(width = strokePx),
+                    )
                 }
-            },
-        ),
+            }
+        },
     )
 }
 
 /**
- * Progress ring drawn with a brush: a soft track and an inked arc from 12 o'clock, clockwise.
- * [progress] is read in the draw phase.
+ * Crisp circular progress dial: subtle track and rounded-cap arc swept clockwise from 12 o'clock.
  */
 @Composable
 fun SketchRing(
@@ -157,88 +132,97 @@ fun SketchRing(
     modifier: Modifier = Modifier,
     thickness: Dp = Dina.sizes.dialStroke,
 ) {
+    val pState by rememberUpdatedState(progress)
     Spacer(
         modifier.drawWithCache {
-            val sk = Sketcher()
             val width = thickness.toPx()
-            val r = size.minDimension / 2f - width
-            val cx = size.width / 2f
-            val cy = size.height / 2f
-            val trackPath = Path()
-            sk.circle(cx, cy, r, width * 0.06f, 3, points = 16)
-            sk.brush(trackPath, width, 4, variation = 0.25f, weight = 0f)
-            val arc = Path()
-            var drawn = -1f
+            val inset = width / 2f + 1.dp.toPx()
+            val arcSize = Size((size.width - inset * 2f).coerceAtLeast(1f), (size.height - inset * 2f).coerceAtLeast(1f))
+            val topLeft = Offset(inset, inset)
+            val trackStroke = Stroke(width = width)
+            val activeStroke = Stroke(width = width, cap = StrokeCap.Round)
             onDrawBehind {
-                drawPath(trackPath, track)
-                val p = progress().coerceIn(0f, 1f)
-                if (p != drawn) {
-                    drawn = p
-                    arc.rewind()
-                    if (p > 0.004f) {
-                        val points = (4 + 44 * p).toInt()
-                        sk.begin()
-                        for (i in 0..points) {
-                            val a = -PI.toFloat() / 2f + 2f * PI.toFloat() * p * i / points
-                            sk.point(cx + cos(a) * r, cy + sin(a) * r)
-                        }
-                        sk.polyline(closed = false)
-                        sk.brush(arc, width * 1.05f, 5, variation = 0.3f, taper = 0.15f, weight = 0f)
-                    }
-                }
-                drawPath(arc, color)
+                drawArc(
+                    color = track,
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = trackStroke,
+                )
+                val p = pState().coerceIn(0f, 1f)
                 if (p > 0.004f) {
-                    val a = -PI.toFloat() / 2f + 2f * PI.toFloat() * p
-                    drawCircle(color, width * 0.85f, Offset(cx + cos(a) * r, cy + sin(a) * r))
+                    drawArc(
+                        color = color,
+                        startAngle = -90f,
+                        sweepAngle = if (p >= 0.998f) 360f else 360f * p,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = if (p >= 0.998f) trackStroke else activeStroke,
+                    )
                 }
             }
         },
     )
 }
 
-/** Hand-drawn check box: wobbly rounded square, filled and ticked with a stroke that draws itself in. */
+/** Crisp rounded checkbox whose checkmark animates smoothly in place. */
 @Composable
 fun SketchCheck(checked: Boolean, color: Color, outline: Color, mark: Color, modifier: Modifier = Modifier, size: Dp = Dina.sizes.iconLarge) {
     val motion = Dina.motion
     val progress by animateFloatAsState(if (checked) 1f else 0f, motion.spring(motion.smooth), label = "check")
     Spacer(
         modifier.size(size).drawWithCache {
-            val sk = Sketcher()
             val s = this.size.minDimension
-            val line = sk.roundRect(s, s, s * 0.3f, density, seed = 11)
-            val box = Path().also { sk.fill(it, line) }
-            val ink = Path().also { sk.brush(it, 1.8f * density, 11, line, variation = 0.3f, weight = 0.4f) }
-            val tick = Path()
+            val radius = CornerRadius(s * 0.28f)
+            val strokePx = 1.6.dp.toPx()
+            val markStroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val tickPath = Path()
             onDrawBehind {
                 val p = progress.coerceIn(0f, 1f)
-                drawPath(box, color, alpha = p)
-                drawPath(ink, if (p > 0.5f) color else outline)
+                val boxInset = strokePx / 2f
+                val boxSize = Size(s - strokePx, s - strokePx)
                 if (p > 0.01f) {
-                    tick.rewind()
-                    // Two strokes of the tick, revealed in order.
+                    drawRoundRect(color = color, topLeft = Offset.Zero, size = Size(s, s), cornerRadius = radius, alpha = p)
+                }
+                if (p < 0.99f) {
+                    drawRoundRect(
+                        color = outline,
+                        topLeft = Offset(boxInset, boxInset),
+                        size = boxSize,
+                        cornerRadius = radius,
+                        alpha = 1f - p * 0.6f,
+                        style = Stroke(width = strokePx),
+                    )
+                }
+                if (p > 0.05f) {
+                    tickPath.rewind()
                     val reach = p * 2f
-                    sk.begin().point(TICK_X[0] * s, TICK_Y[0] * s)
+                    val x0 = TICK_X[0] * s; val y0 = TICK_Y[0] * s
+                    val x1 = TICK_X[1] * s; val y1 = TICK_Y[1] * s
+                    val x2 = TICK_X[2] * s; val y2 = TICK_Y[2] * s
+                    tickPath.moveTo(x0, y0)
                     val first = reach.coerceAtMost(1f)
-                    sk.point((TICK_X[0] + (TICK_X[1] - TICK_X[0]) * first) * s, (TICK_Y[0] + (TICK_Y[1] - TICK_Y[0]) * first) * s)
+                    tickPath.lineTo(x0 + (x1 - x0) * first, y0 + (y1 - y0) * first)
                     if (reach > 1f) {
                         val second = (reach - 1f).coerceAtMost(1f)
-                        sk.point((TICK_X[1] + (TICK_X[2] - TICK_X[1]) * second) * s, (TICK_Y[1] + (TICK_Y[2] - TICK_Y[1]) * second) * s)
+                        tickPath.lineTo(x1 + (x2 - x1) * second, y1 + (y2 - y1) * second)
                     }
-                    sk.polyline(closed = false)
-                    sk.brush(tick, 2.4f * density, 12, variation = 0.2f, taper = 0.2f, weight = 0f)
-                    drawPath(tick, mark)
+                    drawPath(tickPath, mark, style = markStroke)
                 }
             }
         },
     )
 }
 
-private val TICK_X = floatArrayOf(0.24f, 0.43f, 0.78f)
-private val TICK_Y = floatArrayOf(0.52f, 0.71f, 0.3f)
+private val TICK_X = floatArrayOf(0.26f, 0.44f, 0.76f)
+private val TICK_Y = floatArrayOf(0.52f, 0.70f, 0.32f)
 
 /**
- * Hand-drawn progress bar. [progress] is read in the draw phase; [shimmer] (0..1, a looping
- * phase) sweeps a soft highlight over the filled part to show work is going on.
+ * Clean linear capsule progress bar. [progress] is read in the draw phase; [shimmer] sweeps a soft
+ * light sheen over the filled region.
  */
 @Composable
 fun SketchBar(
@@ -250,64 +234,70 @@ fun SketchBar(
     shimmer: (() -> Float)? = null,
 ) {
     val highlight = Dina.colors.onAccent.copy(alpha = 0.28f)
+    val pState by rememberUpdatedState(progress)
+    val sState by rememberUpdatedState(shimmer)
     Spacer(
         modifier.fillMaxWidth().height(Dina.sizes.bar).drawWithCache {
-            val sk = Sketcher()
-            val line = sk.roundRect(size.width, size.height, size.height / 2f, density, seed = 91)
-            val body = Path().also { sk.fill(it, line) }
-            val ink = Path().also { sk.brush(it, 1.4f * density, 92, line, variation = 0.3f, weight = 0.5f) }
+            val r = size.height / 2f
+            val capsule = Path().apply { addRoundRect(RoundRect(Rect(0f, 0f, size.width, size.height), CornerRadius(r))) }
             onDrawBehind {
-                drawPath(body, track)
-                val p = progress().coerceIn(0f, 1f)
-                if (p > 0f) clipRect(right = size.width * p) {
-                    drawPath(body, color)
-                    val phase = shimmer?.invoke()
-                    if (phase != null) {
-                        val band = size.width * 0.22f
-                        drawRect(highlight, Offset(-band + (size.width * p + band) * phase, 0f), Size(band, size.height))
+                clipPath(capsule) {
+                    drawRect(track)
+                    val p = pState().coerceIn(0f, 1f)
+                    if (p > 0f) {
+                        val fillWidth = size.width * p
+                        drawRoundRect(color, topLeft = Offset.Zero, size = Size(fillWidth, size.height), cornerRadius = CornerRadius(r))
+                        val phase = sState?.invoke()
+                        if (phase != null) {
+                            clipRect(right = fillWidth) {
+                                val band = size.width * 0.24f
+                                drawRect(highlight, Offset(-band + (fillWidth + band) * phase, 0f), Size(band, size.height))
+                            }
+                        }
                     }
                 }
-                drawPath(ink, outline)
             }
         },
     )
 }
 
-/** Five small bars that rise with the sound [level] (0..1, read in the draw phase), tallest in the middle. */
+/** Five clean pill bars that rise smoothly with [level] (0..1, read in the draw phase). */
 @Composable
 fun LevelMeter(level: () -> Float, modifier: Modifier = Modifier, color: Color = Dina.colors.accent) {
+    val lState by rememberUpdatedState(level)
     Spacer(
         modifier.size(Dina.sizes.meterWidth, Dina.sizes.meterHeight).drawWithCache {
             val bars = METER_REACH.size
-            val gap = size.width / (bars * 2.6f)
+            val gap = size.width / (bars * 2.5f)
             val w = (size.width - gap * (bars - 1)) / bars
             val radius = CornerRadius(w / 2f)
             onDrawBehind {
-                val l = level().coerceIn(0f, 1f)
+                val l = lState().coerceIn(0f, 1f)
                 for (i in 0 until bars) {
                     val h = (w + (size.height - w) * (l * METER_REACH[i]).coerceAtMost(1f))
-                    drawRoundRect(color, Offset(i * (w + gap), (size.height - h) / 2f), Size(w, h), radius, alpha = 0.55f + 0.45f * l)
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(i * (w + gap), (size.height - h) / 2f),
+                        size = Size(w, h),
+                        cornerRadius = radius,
+                        alpha = 0.45f + 0.55f * l,
+                    )
                 }
             }
         },
     )
 }
 
-private val METER_REACH = floatArrayOf(0.55f, 1.05f, 1.5f, 1.05f, 0.55f)
+private val METER_REACH = floatArrayOf(0.55f, 1.0f, 1.45f, 1.0f, 0.55f)
 
-/** A short hand-drawn rule between rows of a grouped card. */
+/** Clean 1 dp hairline rule between rows of a grouped card. */
 @Composable
 fun SketchDivider(modifier: Modifier = Modifier, color: Color = Dina.colors.line, seed: Int = 95) {
     Spacer(
-        modifier.fillMaxWidth().height(Dina.spacing.xxs).drawWithCache {
-            val sk = Sketcher()
-            val y = size.height / 2f
-            sk.begin()
-            val steps = maxOf(2, (size.width / (24f * density)).toInt())
-            for (i in 0..steps) sk.point(size.width * i / steps, y)
-            sk.jitter(0.6f * density, seed).curve(false, 3)
-            val ink = Path().also { sk.brush(it, 1.2f * density, seed, variation = 0.4f, taper = 0.6f, weight = 0f) }
-            onDrawBehind { drawPath(ink, color) }
+        modifier.fillMaxWidth().height(1.dp).drawWithCache {
+            onDrawBehind {
+                drawRect(color)
+            }
         },
     )
 }

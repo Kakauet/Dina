@@ -26,6 +26,7 @@ sealed interface TurnOutcome {
 class ConversationController(private val store: DinaStore) {
     @Volatile private var brain: Brain? = null
     private val busy = AtomicBoolean(false)
+    private val resetPending = AtomicBoolean(false)
     /** The brain is used by one coroutine at a time: a turn, or [prepare] while the user speaks. */
     private val brainLock = Mutex()
 
@@ -33,17 +34,33 @@ class ConversationController(private val store: DinaStore) {
     val isBusy get() = busy.get()
 
     fun attach(brain: Brain?) {
+        resetPending.set(false)
         this.brain = brain
     }
 
     /** Clears the visible conversation and the brain's context. Tools are never touched. */
     fun newConversation() {
-        brain?.newConversation()
+        requestBrainReset()
         store.clearConversation()
     }
 
     /** Forgets the brain's context only (end of a voice session). */
-    fun endSession() { brain?.newConversation() }
+    fun endSession() = requestBrainReset()
+
+    private fun requestBrainReset() {
+        resetPending.set(true)
+        if (!busy.get() && brainLock.tryLock()) {
+            try {
+                flushPendingReset()
+            } finally {
+                brainLock.unlock()
+            }
+        }
+    }
+
+    private fun flushPendingReset() {
+        if (resetPending.getAndSet(false)) brain?.newConversation()
+    }
 
     /**
      * Lets the brain get ready while the user is still speaking (Dina 4.5 prefills its prompt up to the
@@ -53,6 +70,7 @@ class ConversationController(private val store: DinaStore) {
         val brain = brain ?: return
         if (busy.get() || !brainLock.tryLock()) return
         try {
+            flushPendingReset()
             val started = System.nanoTime()
             brain.prepare()
             store.updateMetrics { it.copy(prepareMs = (System.nanoTime() - started) / 1_000_000.0) }
@@ -61,6 +79,7 @@ class ConversationController(private val store: DinaStore) {
         } catch (_: Throwable) {
             // Only an optimization: the turn prefills everything itself.
         } finally {
+            flushPendingReset()
             brainLock.unlock()
         }
     }
@@ -82,11 +101,17 @@ class ConversationController(private val store: DinaStore) {
             var firstTokenNs = 0L
             var brainStartNs = 0L
             val result = brainLock.withLock {
-                brainStartNs = System.nanoTime()
-                brain.runTurn(text, TurnEvents(
-                    onToken = { if (firstTokenNs == 0L) firstTokenNs = System.nanoTime() },
-                    onExecuting = { store.setState(VoiceState.EXECUTING) },
-                ))
+                flushPendingReset()
+                try {
+                    brainStartNs = System.nanoTime()
+                    brain.runTurn(text, TurnEvents(
+                        onToken = { if (firstTokenNs == 0L) firstTokenNs = System.nanoTime() },
+                        onExecuting = { store.setState(VoiceState.EXECUTING) },
+                    ))
+                } finally {
+                    // Flush after an exception or a reset requested while the turn ran too.
+                    if (resetPending.get()) flushPendingReset()
+                }
             }
             val brainEndNs = System.nanoTime()
             val answer = result.answer.ifBlank { FAILED }

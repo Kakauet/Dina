@@ -18,20 +18,23 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kakauet.dina.core.VoiceState
 import com.kakauet.dina.dina
 import com.kakauet.dina.ui.character.LocalCharacterDesign
+import com.kakauet.dina.ui.components.MainTab
 import com.kakauet.dina.ui.components.slideBetween
 import com.kakauet.dina.ui.screens.DiagnosticsScreen
-import com.kakauet.dina.ui.screens.HomeMode
 import com.kakauet.dina.ui.screens.HomeScreen
 import com.kakauet.dina.ui.screens.HomeUiState
-import com.kakauet.dina.ui.screens.MyThingsScreen
 import com.kakauet.dina.ui.screens.SettingsScreen
 import com.kakauet.dina.ui.theme.Dina
 import com.kakauet.dina.ui.theme.DinaTheme
@@ -41,8 +44,11 @@ import com.kakauet.dina.ui.theme.rememberSystemReducedMotion
 import com.kakauet.dina.voice.DinaService
 
 class MainActivity : ComponentActivity() {
+    private var micGranted by mutableStateOf(false)
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-        if (grants[Manifest.permission.RECORD_AUDIO] == true) DinaService.start(this)
+        val granted = grants[Manifest.permission.RECORD_AUDIO] == true
+        micGranted = granted
+        if (granted) DinaService.start(this)
         else dina.store.setState(VoiceState.ERROR, "Dina necesita el micrófono. Puedes darle permiso en los ajustes de Android.")
     }
     private val prefs by lazy { UiPreferences(applicationContext) }
@@ -50,6 +56,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        micGranted = hasMicrophone()
         setContent {
             val dark = when (prefs.theme) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -62,10 +69,10 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
             DinaTheme(if (dark) NightMeadow else LightMeadow, reducedMotion = rememberSystemReducedMotion()) {
-                CompositionLocalProvider(LocalCharacterDesign provides prefs.character) { DinaApp(prefs) }
+                CompositionLocalProvider(LocalCharacterDesign provides prefs.character) { DinaApp(prefs, micGranted) }
             }
         }
-        if (hasMicrophone()) DinaService.start(this)
+        if (micGranted) DinaService.start(this)
         else permissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
     }
 
@@ -80,22 +87,45 @@ class MainActivity : ComponentActivity() {
 }
 
 /** Screens by depth: going deeper slides forward, going back slides back. */
-private enum class Screen(val depth: Int) { HOME(0), THINGS(1), SETTINGS(1), DIAGNOSTICS(2) }
+private enum class Screen(val depth: Int) { MAIN(0), SETTINGS(1), DIAGNOSTICS(2) }
 
 @Composable
-private fun DinaApp(prefs: UiPreferences) {
+private fun DinaApp(prefs: UiPreferences, micGranted: Boolean) {
     val context = LocalContext.current
     val graph = context.dina
     val session by graph.store.session.collectAsStateWithLifecycle()
     val messages by graph.store.messages.collectAsStateWithLifecycle()
     val world by graph.tools.state.collectAsStateWithLifecycle()
     val audioLevel = graph.store.audioLevel.collectAsStateWithLifecycle()
-    var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
-    var mode by rememberSaveable { mutableStateOf(HomeMode.VOICE) }
+    var screen by rememberSaveable { mutableStateOf(Screen.MAIN) }
+    var tab by rememberSaveable { mutableStateOf(MainTab.VOICE) }
+    var voiceModeActive by rememberSaveable { mutableStateOf(true) }
+    val currentVoiceActive by rememberUpdatedState(voiceModeActive)
+    val lifecycleOwner = LocalLifecycleOwner.current
     val motion = Dina.motion
 
-    BackHandler(enabled = screen != Screen.HOME) {
-        screen = if (screen == Screen.DIAGNOSTICS) Screen.SETTINGS else Screen.HOME
+    // Keep text-mode pause intact if the service restarts on foreground or after process recreation.
+    DisposableEffect(lifecycleOwner, micGranted) {
+        if (!micGranted) return@DisposableEffect onDispose {}
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START && !currentVoiceActive) DinaService.pauseVoice(context)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    BackHandler(enabled = screen != Screen.MAIN || tab != MainTab.VOICE) {
+        when (screen) {
+            Screen.DIAGNOSTICS -> screen = Screen.SETTINGS
+            Screen.SETTINGS -> screen = Screen.MAIN
+            Screen.MAIN -> {
+                tab = MainTab.VOICE
+                if (!voiceModeActive) {
+                    voiceModeActive = true
+                    if (micGranted) DinaService.resumeVoice(context)
+                }
+            }
+        }
     }
 
     AnimatedContent(
@@ -104,32 +134,39 @@ private fun DinaApp(prefs: UiPreferences) {
         label = "screen",
     ) { current ->
         when (current) {
-            Screen.HOME -> HomeScreen(
+            Screen.MAIN -> HomeScreen(
                 state = HomeUiState(session, messages, world, graph.settings.showTimestamps),
                 audioLevel = audioLevel,
-                mode = mode,
-                onModeChange = { next ->
-                    mode = next
-                    if (next == HomeMode.VOICE) DinaService.resumeVoice(context) else DinaService.pauseVoice(context)
+                tab = tab,
+                onTabChange = { next ->
+                    tab = next
+                    when (next) {
+                        MainTab.VOICE -> {
+                            voiceModeActive = true
+                            if (micGranted) DinaService.resumeVoice(context)
+                        }
+                        MainTab.CHAT -> {
+                            voiceModeActive = false
+                            if (micGranted) DinaService.pauseVoice(context)
+                        }
+                        MainTab.THINGS -> graph.tools.refresh()
+                    }
                 },
-                onOpenThings = { graph.tools.refresh(); screen = Screen.THINGS },
                 onOpenSettings = { screen = Screen.SETTINGS },
                 onSend = { text ->
-                    // Read when sending, so this callback does not change with every session update.
-                    val session = graph.store.session.value
+                    val currentSession = graph.store.session.value
                     when {
-                        !session.ready -> { Toast.makeText(context, "Dina aún se está preparando.", Toast.LENGTH_SHORT).show(); false }
-                        session.state.busy -> { Toast.makeText(context, "Espera a que Dina termine de responder.", Toast.LENGTH_SHORT).show(); false }
+                        !currentSession.ready -> { Toast.makeText(context, "Dina aún se está preparando.", Toast.LENGTH_SHORT).show(); false }
+                        currentSession.state.busy -> { Toast.makeText(context, "Espera a que Dina termine de responder.", Toast.LENGTH_SHORT).show(); false }
                         else -> { DinaService.sendText(context, text); true }
                     }
                 },
                 onNewConversation = { DinaService.newConversation(context) },
                 onRetry = { DinaService.retry(context) },
             )
-            Screen.THINGS -> MyThingsScreen(world, onClose = { screen = Screen.HOME })
             Screen.SETTINGS -> SettingsScreen(
                 prefs = prefs,
-                onClose = { screen = Screen.HOME },
+                onClose = { screen = Screen.MAIN },
                 onOpenDiagnostics = { screen = Screen.DIAGNOSTICS },
                 onNewConversation = { DinaService.newConversation(context) },
             )

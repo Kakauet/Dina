@@ -21,7 +21,7 @@ object Dina45Grammar {
         appendLine("root ::= line (\"\\n\" line)*")
         appendLine("line ::= " + Ops.all.joinToString(" | ") { rule(it.op) })
         Ops.all.forEach { appendLine("${rule(it.op)} ::= ${op(it)}") }
-        appendLine("clock ::= [0-9] [0-9]? \":\" [0-5] [0-9] (\" \" period)?")
+        appendLine("clock ::= ([01]? [0-9] | \"2\" [0-3]) \":\" [0-5] [0-9] (\" \" period)?")
         appendLine("period ::= " + alternatives(Period.entries.map { it.word }))
         appendLine("day ::= " + alternatives(listOf("hoy", "mañana", "pasado", "ayer") + Day.WEEKDAYS + Day.HOLIDAYS.keys) + " | [0-9] [0-9]? (\"/\" [0-9] [0-9]? (\"/\" [0-9] [0-9] [0-9] [0-9])?)? | \"+\" [0-9] [0-9]? [0-9]?")
         appendLine("repeat ::= \"diario\" | \"laborables\" | \"finde\" | \"no\" | rday (\",\" rday)*")
@@ -34,7 +34,7 @@ object Dina45Grammar {
         appendLine("unit ::= " + alternatives(Ops.UNITS))
         appendLine("part ::= " + alternatives(Ops.PARTS))
         appendLine("topic ::= " + alternatives(Ops.TOPICS))
-        appendLine("amount ::= \"-\"? [0-9]+ (\".\" [0-9]+)? (\"/\" [0-9]+)?")
+        appendLine("amount ::= \"-\"? [0-9]+ (\".\" [0-9]+)? (\"/\" [1-9] [0-9]*)?")
         appendLine("measure ::= " + alternatives(Ops.MEASURES))
         appendLine("ref ::= \"@\" | \"*\" | \"sonando\" | \"#próximo\" | \"#próxima\" | \"#último\" | \"#última\" | \"#\" [1-9] [0-9]? | text")
         appendLine("alarm-ref ::= ref | clock | period")

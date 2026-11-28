@@ -44,7 +44,7 @@ class DataPipelineTest {
     @Test
     fun theNewMixesUseEveryTemplateAndWriteTheContract() {
         val grammar = Regex(Gbnf.toRegex(Dina45Grammar.GBNF))
-        for ((mix, n) in listOf(FocusTemplates.MIX to 500, ConversionTemplates.MIX to 300)) {
+        for ((mix, n) in listOf(FocusTemplates.MIX to 500, ConversionTemplates.MIX to 300, Refuerzo46Templates.MIX to 600)) {
             val generator = ScenarioGenerator(seed = 3, mix = mix)
             val made = generator.generate(n, mix, devShare = 0.0)
             assertEquals(n, made.size)
