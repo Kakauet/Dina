@@ -18,6 +18,7 @@ only the relevant errors on failure (full Gradle log: android/build/dev-last.log
   .\dev.ps1 icons          redraw the launcher icons (Brote, Musgo) from the character code
   .\dev.ps1 eval [brain] [set] [k=v]  evaluate a brain on the PC -> eval-results\<set>\<brain>\report.md
   .\dev.ps1 latency [k=v]  transcript -> first audio by stage on the PC -> eval-results\latency\<tag>.md
+  .\dev.ps1 phone-latency [lite] [k=v]  run the latency ablation suite on the connected phone -> eval-results\latency\phone-<edition>\
   .\dev.ps1 data <step> batch=<name>  Kotlin steps of the data pipeline -> data\batches\<batch>\
   .\dev.ps1 train [k=v]    LoRA training in WSL + GGUF quantization -> models\train-<base>\ (or out=)
 
@@ -314,6 +315,62 @@ switch ($Command) {
         Build-Native "dina_native" | Out-Null
         Invoke-Gradle @(":app:testFullDebugUnitTest", "-Pdina.latency=$($Rest -join ',')")
         Get-Content -Encoding UTF8 (Join-Path $Root "eval-results\last.txt") | ForEach-Object { Write-Host "OK $_" }
+    }
+    "phone-latency" {
+        Assert-Device
+        $extra = @($Rest | Where-Object { $_ -ne "lite" -and $_ -ne "full" })
+        $hasMode = ($extra | Where-Object { $_ -match '^(suite|presets|warm|stream|steps|trim|first_chunk|cache)=' }).Count -gt 0
+        $defaultSuite = if ($Variant -eq "lite") { "suite=lite" } else { "suite=all" }
+        $spec = if ($hasMode) { $extra -join "," } elseif ($extra.Count -gt 0) { (@($defaultSuite) + $extra) -join "," } else { $defaultSuite }
+        $resolved = (& $Adb shell "cmd package resolve-activity -c android.intent.category.LAUNCHER --brief $Package" | Select-Object -Last 1).Trim()
+        $activity = if ($resolved -match '/') { $resolved } else { "$Package/com.kakauet.dina.ui.LauncherBrote" }
+
+        & $Adb logcat -c
+        & $Adb shell "rm -f '/sdcard/Android/data/$Package/files/latency/DONE'" 2>$null | Out-Null
+        $out = & $Adb shell am start -S -n $activity --es latency_spec "$spec" 2>&1
+        if ($LASTEXITCODE -ne 0) { Fail ($out | Out-String).Trim() }
+        Write-Host "Started on $Variant ($spec), waiting for phone..."
+
+        $seen = 0
+        $doneLine = $null
+        $errLine = $null
+        $deadline = (Get-Date).AddMinutes(15)
+        while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 2
+            $logs = @(& $Adb logcat -d -v raw -s DinaLatency:I DinaLatency:E)
+            if ($logs.Count -gt $seen) {
+                for ($i = $seen; $i -lt $logs.Count; $i++) {
+                    $line = $logs[$i]
+                    if ($line -match '^DINA_LATENCY_PROGRESS (.+)$') { Write-Host "  $($Matches[1])" }
+                    elseif ($line -match '^DINA_LATENCY_DONE') { $doneLine = $line }
+                    elseif ($line -match '^DINA_LATENCY_ERROR (.+)$') { $errLine = $Matches[1] }
+                }
+                $seen = $logs.Count
+            }
+            if ($errLine) { Fail "phone latency: $errLine" }
+            if ($doneLine) { break }
+        }
+        if (-not $doneLine) { Fail "phone latency timed out waiting for DINA_LATENCY_DONE" }
+
+        $dest = Join-Path $Root "eval-results\latency\phone-$Variant"
+        New-Item -ItemType Directory -Force -Path $dest | Out-Null
+        $previous = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+        & $Adb pull "/sdcard/Android/data/$Package/files/latency/." "$dest" 2>$null | Out-Null
+        $ErrorActionPreference = $previous
+
+        $allLogs = @(& $Adb logcat -d -v raw -s DinaLatency:I)
+        $jsonLine = $allLogs | Where-Object { $_ -match '^DINA_LATENCY_JSON ' } | Select-Object -Last 1
+        if ($jsonLine -and -not (Test-Path (Join-Path $dest "summary.json"))) {
+            ($jsonLine -replace '^DINA_LATENCY_JSON ', '') | Set-Content -Encoding UTF8 (Join-Path $dest "summary.json")
+        }
+        $mdLines = @($allLogs | Where-Object { $_ -notmatch '^DINA_LATENCY_|^--------- beginning' })
+        if ($mdLines.Count -gt 0 -and -not (Test-Path (Join-Path $dest "summary.md"))) {
+            $mdLines | Set-Content -Encoding UTF8 (Join-Path $dest "summary.md")
+        }
+        if (Test-Path (Join-Path $dest "summary.md")) {
+            Get-Content -Encoding UTF8 (Join-Path $dest "summary.md") | ForEach-Object { Write-Host $_ }
+        }
+        Write-Host "OK eval-results\latency\phone-$Variant\summary.json"
     }
     "data" {
         # Kotlin steps of the data pipeline; the orchestrator is scripts\data\pipeline.py.

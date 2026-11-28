@@ -7,6 +7,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
@@ -73,10 +75,12 @@ class DinaService : Service() {
     @Volatile private var voiceEnabled = true
     @Volatile private var appVisible = true
     private var benchmarkPending = false
+    private var pendingLatencySpec: String? = null
+    @Volatile private var latencyJob: Job? = null
     private val pendingText = ArrayDeque<String>()
 
     private val ready get() = store.session.value.ready
-    private val turnInProgress get() = controller.isBusy || pipeline?.isTurnActive == true || textJob?.isActive == true
+    private val turnInProgress get() = controller.isBusy || pipeline?.isTurnActive == true || textJob?.isActive == true || latencyJob?.isActive == true
 
     override fun onCreate() {
         super.onCreate()
@@ -97,6 +101,10 @@ class DinaService : Service() {
             ACTION_BENCHMARK -> {
                 benchmarkPending = true
                 if (ready && !turnInProgress) runBenchmark()
+            }
+            ACTION_LATENCY_SUITE -> {
+                pendingLatencySpec = intent.getStringExtra(EXTRA_LATENCY_SPEC) ?: "suite=all"
+                if (ready && !turnInProgress) runLatencySuite()
             }
             ACTION_TEXT -> intent.getStringExtra(EXTRA_TEXT)?.trim()?.takeIf { it.isNotEmpty() }?.let { text ->
                 if (ready && !turnInProgress) runTextTurn(text) else synchronized(pendingText) { pendingText.addLast(text) }
@@ -258,6 +266,7 @@ class DinaService : Service() {
             }
             if (mayListen()) pipeline?.startListening()
             if (benchmarkPending) runBenchmark()
+            if (pendingLatencySpec != null) runLatencySuite()
             drainPendingText()
             // The common short answers, a few seconds later and only while nobody is talking to Dina.
             prewarm = scope.launch {
@@ -310,6 +319,55 @@ class DinaService : Service() {
     private fun runBenchmark() {
         benchmarkPending = false
         pipeline?.runBenchmark()
+    }
+
+    private fun runLatencySuite() {
+        val spec = pendingLatencySpec ?: return
+        val engine = llm ?: return
+        val rawVoice = voice ?: return
+        pendingLatencySpec = null
+        prewarm?.cancel(); prewarm = null
+        pipeline?.stopListening()
+        latencyJob = scope.launch {
+            val outDir = File(getExternalFilesDir(null), "latency").apply { mkdirs() }
+            val doneFile = File(outDir, "DONE").apply { delete() }
+            try {
+                val device = listOf(Build.MANUFACTURER, Build.MODEL).filter { it.isNotBlank() }.distinct().joinToString(" ")
+                val result = DeviceLatencyBench.runSuite(
+                    spec = spec,
+                    llm = engine,
+                    rawVoice = rawVoice,
+                    brainSpec = graph.brainSpec,
+                    device = device,
+                    llmThreads = settings.llmThreads,
+                    voiceThreads = settings.voiceThreads,
+                    outDir = outDir,
+                    readStats = { DeviceLatencyBench.StatsSnapshot(DeviceStats.memoryMb(), DeviceStats.temperatureC()) },
+                    audioProbe = { audio -> DeviceLatencyBench.measureAudioProbe(audio) },
+                    onProgress = { status ->
+                        Log.i(LATENCY_TAG, "DINA_LATENCY_PROGRESS $status")
+                        store.setState(VoiceState.THINKING, "Latencia: $status")
+                    },
+                )
+                result.summaryMarkdown.lineSequence().forEach { line -> Log.i(LATENCY_TAG, line) }
+                Log.i(LATENCY_TAG, "DINA_LATENCY_JSON ${result.summaryJson.replace('\n', ' ')}")
+                doneFile.writeText("OK ${outDir.absolutePath}\n", Charsets.UTF_8)
+                Log.i(LATENCY_TAG, "DINA_LATENCY_DONE ${outDir.absolutePath}")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                Log.e(LATENCY_TAG, "DINA_LATENCY_ERROR ${error.message}", error)
+                doneFile.writeText("ERROR ${error.message ?: error.javaClass.simpleName}\n", Charsets.UTF_8)
+            } finally {
+                withContext(Dispatchers.Main) {
+                    if (ready && !controller.isBusy && pipeline?.isTurnActive != true) {
+                        store.setState(VoiceState.IDLE, idleDetail())
+                        if (mayListen()) pipeline?.startListening()
+                    }
+                    drainPendingText()
+                }
+            }
+        }
     }
 
     /**
@@ -365,7 +423,7 @@ class DinaService : Service() {
 
     override fun onDestroy() {
         // A load in progress closes what it created itself (LoadedResources); only published models are closed here.
-        textJob?.cancel(); loads.cancel()
+        latencyJob?.cancel(); textJob?.cancel(); loads.cancel()
         detachModels().close()
         DinaTools.flush()
         if (wakeLock?.isHeld == true) wakeLock?.release()
@@ -382,6 +440,7 @@ class DinaService : Service() {
         private const val ACTION_START = "com.kakauet.dina.START"
         private const val ACTION_STOP = "com.kakauet.dina.STOP"
         private const val ACTION_BENCHMARK = "com.kakauet.dina.BENCHMARK"
+        private const val ACTION_LATENCY_SUITE = "com.kakauet.dina.LATENCY_SUITE"
         private const val ACTION_TEXT = "com.kakauet.dina.TEXT"
         private const val ACTION_NEW_CONVERSATION = "com.kakauet.dina.NEW_CONVERSATION"
         private const val ACTION_PAUSE_VOICE = "com.kakauet.dina.PAUSE_VOICE"
@@ -393,8 +452,10 @@ class DinaService : Service() {
         private const val ACTION_WAKE_DIAGNOSTIC_LABEL = "com.kakauet.dina.WAKE_DIAGNOSTIC_LABEL"
         private const val EXTRA_TEXT = "text"
         private const val EXTRA_WAKE_LABEL = "wake_label"
+        const val EXTRA_LATENCY_SPEC = "latency_spec"
         private const val NOTIFICATION_ID = 100
         private const val TAG = "DinaService"
+        private const val LATENCY_TAG = "DinaLatency"
 
         private fun send(context: Context, action: String, configure: Intent.() -> Unit = {}) {
             context.startForegroundService(Intent(context, DinaService::class.java).setAction(action).apply(configure))
@@ -408,6 +469,7 @@ class DinaService : Service() {
         fun retry(context: Context) = send(context, ACTION_RETRY)
         fun settingsChanged(context: Context) = send(context, ACTION_SETTINGS_CHANGED)
         fun benchmark(context: Context) = send(context, ACTION_BENCHMARK)
+        fun latencySuite(context: Context, spec: String = "suite=all") = send(context, ACTION_LATENCY_SUITE) { putExtra(EXTRA_LATENCY_SPEC, spec) }
         fun labelWake(context: Context, label: String) = send(context, ACTION_WAKE_DIAGNOSTIC_LABEL) { putExtra(EXTRA_WAKE_LABEL, label) }
         fun appForeground(context: Context) = send(context, ACTION_APP_FOREGROUND)
 

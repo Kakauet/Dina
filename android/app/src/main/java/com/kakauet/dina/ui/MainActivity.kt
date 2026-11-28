@@ -1,6 +1,7 @@
 package com.kakauet.dina.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
@@ -48,8 +49,12 @@ class MainActivity : ComponentActivity() {
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         val granted = grants[Manifest.permission.RECORD_AUDIO] == true
         micGranted = granted
-        if (granted) DinaService.start(this)
-        else dina.store.setState(VoiceState.ERROR, "Dina necesita el micrófono. Puedes darle permiso en los ajustes de Android.")
+        if (granted) {
+            DinaService.start(this)
+            dispatchLatencyIntent(intent)
+        } else {
+            dina.store.setState(VoiceState.ERROR, "Dina necesita el micrófono. Puedes darle permiso en los ajustes de Android.")
+        }
     }
     private val prefs by lazy { UiPreferences(applicationContext) }
 
@@ -72,8 +77,24 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalCharacterDesign provides prefs.character) { DinaApp(prefs, micGranted) }
             }
         }
-        if (micGranted) DinaService.start(this)
-        else permissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
+        if (micGranted) {
+            DinaService.start(this)
+            if (savedInstanceState == null) dispatchLatencyIntent(intent)
+        } else {
+            permissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (micGranted) dispatchLatencyIntent(intent)
+    }
+
+    private fun dispatchLatencyIntent(intent: Intent?) {
+        val spec = intent?.getStringExtra(DinaService.EXTRA_LATENCY_SPEC) ?: return
+        intent.removeExtra(DinaService.EXTRA_LATENCY_SPEC)
+        DinaService.latencySuite(this, spec)
     }
 
     /** The launcher icon follows the chosen character; switching it while visible can close the app. */
