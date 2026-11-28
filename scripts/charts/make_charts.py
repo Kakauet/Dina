@@ -157,7 +157,7 @@ def evolution() -> None:
         ("CONTRATO + MOTOR DE DIÁLOGO", [("Dina 4 Preview", "350M", 224, "51,9", 53), ("Dina 4 Preview", "1.2B", 268, "62,0", 62),
                                          ("Dina 4", "350M", 284, "65,7", 64), ("Dina 4", "1.2B · app 2.2", 303, "70,1", 74),
                                          ("Dina 4.5", "350M · app 2.4", 345, "79,9", 79), ("Dina 4.5", "1.2B · app 2.3–2.4", 372, "86,1", 85),
-                                         ("Dina 4.6", "350M · Dina Lite 2.4.6", 381, "88,2", 88), ("Dina 4.6", "1.2B · Dina 2.4.6", 398, "92,1", 92)]),
+                                         ("Dina 4.6", "350M · Dina Lite 2.5", 381, "88,2", 88), ("Dina 4.6", "1.2B · Dina 2.5", 398, "92,1", 92)]),
     ]
     W, left, right, top, row, header = 880, 220, 120, 130, 52, 30
     n = sum(len(g[1]) for g in groups)
@@ -181,9 +181,9 @@ def evolution() -> None:
         y += header
         for model, detail, k, shown, real in rows:
             last = model == "Dina 4.6"
-            if last and detail.startswith("350M"):  # one band behind the two brains of the 2.4.6 APKs
+            if last and detail.startswith("350M"):  # one band behind the two brains of the 2.5 APKs
                 svg.add(f'<rect x="24" y="{y - 4}" width="{W - 48}" height="{2 * row - 2}" rx="10" fill="{GREEN}" fill-opacity="0.08"/>')
-                svg.text(W - 36, y + 12, "APP 2.4.6", 11, FONT_EXTRA, GREEN, "end", ' letter-spacing="1.2"')
+                svg.text(W - 36, y + 12, "APP 2.5", 11, FONT_EXTRA, GREEN, "end", ' letter-spacing="1.2"')
             svg.text(left - 16, y + 20, model, 15.5, FONT_EXTRA if last else FONT_BOLD, INK, "end")
             svg.text(left - 16, y + 37, detail, 13, FONT_BODY, MUTED, "end")
             for j, (count, total, label, color, metric) in enumerate(((k, 432, shown, GREEN, "RW2"),

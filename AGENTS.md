@@ -2,7 +2,7 @@
 
 Local Spanish voice assistant for Android (Galaxy S24 Ultra). On-device: wake word "Dina",
 STT, a small LLM (llama.cpp) that reads the request, a dialogue engine that acts, Supertonic TTS. No internet.
-Current: app 2.4.6 with Dina 4.6, in two editions from the same code: **Dina** (`full`: Dina 4.6 1.2B Q4_K_M, the S24 Ultra and alike)
+Current: app 2.5 with Dina 4.6, in two editions from the same code: **Dina** (`full`: Dina 4.6 1.2B Q4_K_M, the S24 Ultra and alike)
 and **Dina Lite** (`lite`: Dina 4.6 350M Q8_0, applicationId `.lite`, installs next to the other). See `docs/ROADMAP.md` for what comes next.
 The owner (Kakauet) writes in Spanish: answer in Spanish. Code, comments and identifiers in English;
 user-facing strings in Spanish.

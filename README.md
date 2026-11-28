@@ -13,8 +13,8 @@ personal, desarrollado y probado en un Galaxy S24 Ultra (y compatibilidad de pá
 ONNX Runtime 1.24.3 verificada también en un Galaxy S26 Ultra).
 
 <p align="center">
-  <img src="docs/img/voz.png" width="250" alt="Pantalla de voz de Dina 2.4.6: Brote hablando, conversación y tarjeta de temporizador activo">
-  <img src="docs/img/texto.png" width="250" alt="Modo chat de Dina 2.4.6 con conversación multiturno y widget interactivo">
+  <img src="docs/img/voz.png" width="250" alt="Pantalla de voz de Dina 2.5: Brote hablando, conversación y tarjeta de temporizador activo">
+  <img src="docs/img/texto.png" width="250" alt="Modo chat de Dina 2.5 con conversación multiturno y widget interactivo">
   <img src="docs/img/mis-cosas.png" width="250" alt="Mis cosas: temporizadores en marcha, avisando y en pausa">
 </p>
 
@@ -48,9 +48,9 @@ correcciones, pide los datos que faltan, retoma lo pendiente y permite deshacer.
 
 Lo que no sabe hacer (música, llamadas, mensajes, búsquedas) lo rechaza en lugar de simularlo.
 
-## Interfaz y experiencia (app 2.4.6)
+## Interfaz y experiencia (app 2.5)
 
-La versión **2.4.6** renueva la interfaz por completo manteniendo los personajes dibujados a mano:
+La versión **2.5** renueva la interfaz por completo manteniendo los personajes dibujados a mano:
 
 - **Paletas clara y oscura (`LightMeadow` y `NightMeadow`)**: superficies limpias de alto contraste,
   **Plus Jakarta Sans** con cifras tabulares (`tnum`) para cuentas atrás sin saltos visuales e
@@ -121,7 +121,7 @@ Intervalos de Wilson al 95 % entre corchetes; comparaciones entre modelos con Mc
 
 ## Resultados
 
-<p align="center"><img src="docs/img/evolucion.svg" width="820" alt="Gráfica: RW2 y Dina-Real por modelo, de 35,6 % (Dina 2) a 92,1 % y 92,0 % (Dina 4.6 1.2B, Dina 2.4.6) y 88,2 % y 88,0 % (Dina 4.6 350M, Dina Lite 2.4.6)"></p>
+<p align="center"><img src="docs/img/evolucion.svg" width="820" alt="Gráfica: RW2 y Dina-Real por modelo, de 35,6 % (Dina 2) a 92,1 % y 92,0 % (Dina 4.6 1.2B, Dina 2.5) y 88,2 % y 88,0 % (Dina 4.6 350M, Dina Lite 2.5)"></p>
 
 Con el lote `refuerzo46` (+6.471 ejemplos generados por cuatro familias —`luna`, `terra`, `sol` y
 `gemma`—, hasta **14.207 ejemplos** en total), **Dina 4.6 1.2B** sube de 86,1 % a **92,1 %** en
@@ -173,8 +173,8 @@ el detalle histórico está en [docs/HISTORY.md](docs/HISTORY.md).
 | Dina 4 1.2B (app 2.2–2.2.2) | Q4_K_M | 2.967 ejemplos | 70,1 % | 74,0 % | 0,28 s |
 | Dina 4.5 350M (Dina Lite 2.4–2.4.5) | Q8_0 | 7.736 ejemplos | 79,9 % | 79,0 % | 0,14 s |
 | Dina 4.5 1.2B (app 2.3–2.4.5) | Q4_K_M | 7.736 ejemplos | 86,1 % | 85,0 % | 0,29 s |
-| Dina 4.6 350M LoRA (Dina Lite 2.4.6) | Q8_0 | 14.207 ejemplos | 88,2 % | 88,0 % | 0,14 s |
-| **Dina 4.6 1.2B (Dina 2.4.6)** | Q4_K_M | 14.207 ejemplos | **92,1 %** | **92,0 %** | **0,28 s** |
+| Dina 4.6 350M LoRA (Dina Lite 2.5) | Q8_0 | 14.207 ejemplos | 88,2 % | 88,0 % | 0,14 s |
+| **Dina 4.6 1.2B (Dina 2.5)** | Q4_K_M | 14.207 ejemplos | **92,1 %** | **92,0 %** | **0,28 s** |
 
 Latencia: mediana por turno en PC (6 hilos), de la transcripción a las acciones. Dina 2, 2.5 y 3
 generan llamadas JSON y redactan la respuesta; Dina 4, 4.5 y 4.6 generan operaciones del contrato.
@@ -191,8 +191,8 @@ Dos ediciones del mismo código; solo cambian el modelo (`BrainRegistry`) y los 
 
 | Edición | APK | LLM | Pesos cargados | RW2 / Dina-Real | TTS |
 |---|---|---|---:|---:|---|
-| **Dina** | `Dina-2.4.6.apk` (~1 GB) | Dina 4.6 1.2B Q4_K_M (731 MB) | 836 MB | 92,1 % / 92 % | Natural (8 pasos) o Rápida (4) |
-| **Dina Lite** | `Dina-Lite-2.4.6.apk` (~0,7 GB) | Dina 4.6 350M Q8_0 (379 MB) | 485 MB | 88,2 % / 88 % | 4 pasos |
+| **Dina** | `Dina-2.5.apk` (~1 GB) | Dina 4.6 1.2B Q4_K_M (731 MB) | 836 MB | 92,1 % / 92 % | Natural (8 pasos) o Rápida (4) |
+| **Dina Lite** | `Dina-Lite-2.5.apk` (~0,7 GB) | Dina 4.6 350M Q8_0 (379 MB) | 485 MB | 88,2 % / 88 % | 4 pasos |
 
 Requisitos: Android 14 o superior, arm64 (con soporte de páginas de 16 KB), ~2,2 GB libres (1,4 GB
 para Lite) entre APK y copia de los modelos.
@@ -231,7 +231,7 @@ APK de release con modelos (colocados en `models/` según [models/README.md](mod
 
 ```powershell
 .\dev.ps1 keystore               # una vez: clave de firma en %USERPROFILE%\.dina\
-.\dev.ps1 apk                    # -> dist\Dina-2.4.6.apk y dist\Dina-Lite-2.4.6.apk
+.\dev.ps1 apk                    # -> dist\Dina-2.5.apk y dist\Dina-Lite-2.5.apk
 .\dev.ps1 install release        # instala la APK firmada por USB; `install lite release` para Dina Lite
 ```
 
@@ -270,7 +270,7 @@ o con condiciones**: ver [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Estado
 
-Versión **2.4.6** con **Dina 4.6** (noviembre de 2026). Consultas y peticiones fuera de alcance llegan
+Versión **2.5** con **Dina 4.6** (noviembre de 2026). Consultas y peticiones fuera de alcance llegan
 al 100 % en RW2; queda seguir afinando multiacción (80 %) y retomar pendientes (85 %), además de
 verificar el tacto y la fluidez de la nueva UI en el móvil; ver [docs/ROADMAP.md](docs/ROADMAP.md).
 
