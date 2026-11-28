@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[2]
 FONTS = ROOT / "android/app/src/main/res/font"
 OUT = ROOT / "docs/img"
 
-# Dina's light theme (ui/theme/Theme.kt); series colors validated for contrast and colour blindness.
-BG, CARD_LINE, INK, MUTED, FAINT, GRID = "#FBF7EE", "#E6DECB", "#1D3628", "#4A6152", "#7D8F81", "#ECE5D5"
-GREEN, BLUE, TERRA = "#2A7A4B", "#4A7FC1", "#C8682F"
-TERRA_SOFT = "#D98E62"  # TERRA a notch lighter: the part of the voice the «Rápida» option keeps
+# Dina's LightMeadow palette (ui/theme/Theme.kt); series colors validated for contrast and colour blindness.
+BG, CARD_LINE, INK, MUTED, FAINT, GRID = "#F6F7F4", "#E3E9E4", "#111C16", "#5A6B60", "#728378", "#E9EFEA"
+GREEN, BLUE, TERRA = "#1E6B47", "#3D73B5", "#CC5A30"
+TERRA_SOFT = "#E08766"  # TERRA a notch lighter: the part of the voice the «Rápida» option keeps
 
 FACES = {  # css family/weight -> file
     ("Plus Jakarta Sans", 400): "plus_jakarta_regular.ttf",
@@ -233,7 +233,7 @@ def categories() -> None:
     svg.text(lx + 13, 99.5, "Dina 4.6 350M (Dina Lite)", *legend, INK)
     head = 12, FONT_EXTRA, FAINT
     svg.text(left - 16, top - 12, "N", *head, "end")
-    svg.text(W - 96, top - 12, "4.5 → 4.6 (1.2B)", *head, "end", ' letter-spacing="0.8"')
+    svg.text(W - 96, top - 12, "4.5 → 4.6", *head, "end", ' letter-spacing="0.8"')
     svg.text(W - 32, top - 12, "PUNTOS", *head, "end", ' letter-spacing="0.8"')
     axis(svg, x0, x1, top - 4, bottom, vmax, 20, lambda v: f"{v:.0f} %")
     for i, (cat, n, before, after, sig, small) in enumerate([total] + rows):

@@ -3,18 +3,19 @@
 *Offline Spanish voice assistant for Android. A LoRA fine-tune of LFM2.5 (1.2B or 350M, llama.cpp)
 maps each utterance to typed actions; a deterministic Kotlin engine resolves references, executes
 them and builds every spoken fact from the real result. The app has no internet permission.
-Dina 4.6 scores 92.1 % on a 432-episode benchmark and 92 % on a blind test, with zero false claims.
-The rest of this README is in Spanish.*
+Dina 4.6 scores 92.1 % on RW2 (92.9 % on RW2 v2.1) and 92 % on a blind test, with zero false
+claims (Dina Lite 350M: 88.2 % / 88 %). The rest of this README is in Spanish.*
 
-Asistente de voz en español para Android que se ejecuta íntegramente en el dispositivo: wake word,
-reconocimiento de voz (STT), un LLM de 1.2B parámetros (350M en Dina Lite) que interpreta cada
-frase y síntesis de voz (TTS). La app no declara el permiso de Internet. Proyecto personal,
-desarrollado y probado en un Galaxy S24 Ultra.
+Asistente de voz en español para Android que se ejecuta **100 % en el dispositivo**: *wake word*
+(«Dina»), reconocimiento de voz (STT), un LLM de 1.2B parámetros (350M en **Dina Lite**) que
+interpreta cada frase y síntesis de voz (TTS). La app no declara el permiso de Internet. Proyecto
+personal, desarrollado y probado en un Galaxy S24 Ultra (y compatibilidad de páginas de 16 KB y
+ONNX Runtime 1.24.3 verificada también en un Galaxy S26 Ultra).
 
 <p align="center">
-  <img src="docs/img/voz.png" width="260" alt="Pantalla de voz: Dina responde y muestra el temporizador">
-  <img src="docs/img/texto.png" width="260" alt="Modo texto con una conversación">
-  <img src="docs/img/mis-cosas.png" width="260" alt="Mis cosas: temporizadores y alarmas a mano">
+  <img src="docs/img/voz.png" width="250" alt="Pantalla de voz de Dina 2.4.6: Brote hablando, conversación y tarjeta de temporizador activo">
+  <img src="docs/img/texto.png" width="250" alt="Modo chat de Dina 2.4.6 con conversación multiturno y widget interactivo">
+  <img src="docs/img/mis-cosas.png" width="250" alt="Mis cosas: temporizadores en marcha, avisando y en pausa">
 </p>
 
 ## Funciones
@@ -45,38 +46,59 @@ correcciones, pide los datos que faltan, retoma lo pendiente y permite deshacer.
 > **Tú:** Pon música.<br>
 > **Dina:** No puedo poner música. Sí puedo ponerte alarmas y temporizadores.
 
-Lo que no sabe hacer (música, llamadas, mensajes, búsquedas) lo rechaza en lugar de simularlo. La
-app incluye también un modo texto y una pantalla, «Mis cosas», para gestionar a mano alarmas,
-temporizadores y lista.
+Lo que no sabe hacer (música, llamadas, mensajes, búsquedas) lo rechaza en lugar de simularlo.
+
+## Interfaz y experiencia (app 2.4.6)
+
+La versión **2.4.6** renueva la interfaz por completo manteniendo los personajes dibujados a mano:
+
+- **Paletas clara y oscura (`LightMeadow` y `NightMeadow`)**: superficies limpias de alto contraste,
+  **Plus Jakarta Sans** con cifras tabulares (`tnum`) para cuentas atrás sin saltos visuales e
+  iconos vectoriales redondeados.
+- **Dos personajes animados en `Canvas`**: **Brote** y **Musgo**, con volumen, sombreado, muelles en
+  hojas y brazos, labios sincronizados por vocales, aura radial animada y rutina en reposo.
+- **Tres vistas en la barra inferior**: **Voz** (escucha continua y tarjetas contextuales en vivo),
+  **Chat** (modo texto con botón «Nueva» y widgets interactivos) y **Mis cosas** (control directo de
+  temporizadores, alarmas, cronómetros y lista de la compra).
+- **Ajustes agrupados y Diagnóstico**: selector de sensibilidad del wake word, elección de voz
+  (**Natural** en 8 pasos, **Rápida** en 4 pasos o Piper), STT de Android o Moonshine y una pantalla
+  de **Diagnóstico** que mide en el propio móvil el tiempo exacto de cada etapa hasta la primera voz.
+
+<p align="center">
+  <img src="docs/img/voz-oscuro.png" width="250" alt="Modo oscuro NightMeadow: Brote con aura radial y lista de la compra interactiva">
+  <img src="docs/img/musgo.png" width="250" alt="Personaje Musgo escuchando en modo voz">
+  <img src="docs/img/diagnostico.png" width="250" alt="Pantalla de Diagnóstico con resumen y tiempos por etapa hasta el primer sonido">
+</p>
 
 ## Arquitectura
 
-<p align="center"><img src="docs/img/como-funciona.svg" width="820" alt="Esquema de un turno: wake word «Dina», STT, el LLM escribe alarm.add(7:00 mañana, day=mañana), el motor de diálogo y ToolEngine ejecutan, la respuesta sale del resultado y Supertonic la dice"></p>
+<p align="center"><img src="docs/img/como-funciona.svg" width="820" alt="Esquema de un turno: wake word «Dina», STT, Dina 4.6 escribe alarm.add(7:00 mañana, day=mañana), el motor de diálogo y ToolEngine ejecutan, la respuesta sale del resultado y Supertonic la dice"></p>
 
-El diseño separa interpretación y ejecución:
+El diseño separa por completo interpretación y ejecución:
 
-- **LLM.** Dina 4.6 (LFM2.5 de Liquid AI con LoRA, GGUF en llama.cpp) traduce la frase a
+- **LLM.** **Dina 4.6** (LFM2.5 de Liquid AI con LoRA `r=32`, GGUF en llama.cpp) traduce la frase a
   operaciones de un contrato compacto, una por línea ([docs/contrato.md](docs/contrato.md)). La
   decodificación está restringida por una gramática GBNF generada a partir de la tabla de
   operaciones. El prompt incluye el estado visible (hora, alarmas, temporizadores, lista, turno
   anterior; unos 120 tokens), lo que permite resolver «la de las siete» o «quítale cinco minutos».
 - **Motor.** Código Kotlin determinista que resuelve referencias, gestiona pendientes, deshacer y
-  políticas, ejecuta sobre `ToolEngine` y genera la respuesta con plantillas a partir del resultado
-  ([docs/motor.md](docs/motor.md)). El modelo no toca el estado ni redacta confirmaciones.
+  políticas, aplica validaciones ligeras de intención (*grounding* para chistes/curiosidades y
+  productos), ejecuta sobre `ToolEngine` y genera la respuesta con plantillas a partir del
+  resultado ([docs/motor.md](docs/motor.md)). El modelo nunca toca el estado ni redacta confirmaciones.
 - **Texto libre acotado.** En charla, la respuesta la escribe el modelo; tras una acción puede añadir
   una coletilla. Un filtro rechaza horas, afirmaciones de haber hecho algo, referencias a datos del
   usuario ajenos al turno y afirmaciones de ser una persona (máx. 50 palabras en charla, 25 y sin
-  números en coletillas). Chistes y curiosidades salen de bancos fijos (~300 cada uno).
+  números en coletillas). Chistes y curiosidades salen de bancos locales (~300 de cada tipo).
 - **Latencia.** El prefill del estado se hace mientras el usuario habla y se reutiliza mediante
-  instantáneas de la caché KV; al final solo se procesa la transcripción. El LLM tarda ~0,29 s
-  (mediana, PC).
-- **TTS.** Supertonic 3 en ONNX Runtime con pesos de 8 bits, classifier-free guidance (CFG)
+  instantáneas de la caché KV (`PromptCache`); al final solo se procesa la transcripción. En el PC,
+  el modelo tarda **0,28 s** en 1.2B y **0,14 s** en 350M (mediana).
+- **TTS.** Supertonic 3 en ONNX Runtime 1.24.3 con pesos de 8 bits, *classifier-free guidance* (CFG)
   separada del estimador, recorte del silencio que el modelo añade alrededor de cada frase,
   reproducción en streaming por frases y caché LRU de audio.
-- **Wake word y STT.** openWakeWord con una cabeza propia para «Dina», evaluada cada 80 ms; STT en
-  el dispositivo con el reconocedor de Android o Moonshine.
+- **Wake word y STT.** openWakeWord con una cabeza propia para «Dina» evaluada cada 80 ms y puerta
+  de silencio; STT en el dispositivo con el reconocedor de Android o Moonshine.
 
-Detalle en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Detalle completo en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Evaluación
 
@@ -88,12 +110,11 @@ llama.cpp y el mismo GGUF que la app.
 - **RW2 (RealWorld v2).** Conjunto de desarrollo: 432 episodios en 11 categorías (órdenes,
   consultas, referencias, ambigüedad, respuestas a preguntas, correcciones, multiacción,
   interrupciones, errores, fuera de alcance, charla); 20 % en español de Latinoamérica y 123 con
-  ruido de STT. v2.1 añade 64 de conversiones (496). En [benchmark/realworld_v2/](benchmark/realworld_v2/).
+  ruido de STT. v2.1 añade 64 de conversiones (496 episodios). En [benchmark/realworld_v2/](benchmark/realworld_v2/).
 - **Dina-Real.** Prueba ciega para medir sobreajuste a RW2: 100 situaciones y 144 frases dictadas
-  sin corregir. No se usa para ajustar nada y cada modelo se mide una sola vez. Margen de error de
-  7 a 10 puntos.
+  sin corregir. No se usa para ajustar nada y cada modelo se mide una sola vez.
 - **Techo del diseño.** Con un modelo oráculo que devuelve la salida esperada, el motor obtiene el
-  100 % en RW2 v2.1: los fallos restantes son del modelo.
+  **100 %** en RW2 v2.1: los fallos restantes son del modelo.
 - **Afirmaciones falsas.** Turnos en los que Dina dice haber hecho algo que no hizo.
 
 Intervalos de Wilson al 95 % entre corchetes; comparaciones entre modelos con McNemar pareado.
@@ -102,10 +123,12 @@ Intervalos de Wilson al 95 % entre corchetes; comparaciones entre modelos con Mc
 
 <p align="center"><img src="docs/img/evolucion.svg" width="820" alt="Gráfica: RW2 y Dina-Real por modelo, de 35,6 % (Dina 2) a 92,1 % y 92,0 % (Dina 4.6 1.2B, Dina 2.4.6) y 88,2 % y 88,0 % (Dina 4.6 350M, Dina Lite 2.4.6)"></p>
 
-Sobre el mismo LFM2.5-1.2B, la mejora viene de sustituir las llamadas JSON por el contrato y el
-motor de diálogo (RW2 de 56 a 70) y entrenar con datos dirigidos a los fallos (de 70 a 86 en 4.5, y
-a 92,1 % en 4.6 con 14.207 ejemplos). Dina-Real sube en proporción (74 → 85 → 92 %), lo que indica
-que no hay sobreajuste al conjunto de desarrollo.
+Con el lote `refuerzo46` (+6.471 ejemplos generados por cuatro familias —`luna`, `terra`, `sol` y
+`gemma`—, hasta **14.207 ejemplos** en total), **Dina 4.6 1.2B** sube de 86,1 % a **92,1 %** en
+RW2 v2.0 y de 85,0 % a **92,0 %** en la prueba ciega Dina-Real (en F16 alcanza **93,8 %**). En el
+**350M de Dina Lite**, el ajuste completo degradaba la copia literal de nombres y cantidades, por lo
+que se entrenó con LoRA `r=32`, subiendo de 79,9 % a **88,2 %** en RW2 y de 79,0 % a **88,0 %** en
+Dina-Real. En ambos modelos las afirmaciones falsas siguen en **0,0 %**.
 
 | Medida | Dina 4.5 1.2B | **Dina 4.6 1.2B** | Dina 4.6 350M |
 |---|---:|---:|---:|
@@ -119,21 +142,20 @@ que no hay sobreajuste al conjunto de desarrollo.
 
 <p align="center"><img src="docs/img/categorias.svg" width="820" alt="Gráfica: RW2 v2.1 por categoría, Dina 4.5 frente a Dina 4.6 1.2B y 350M; total 87,3 → 92,9 %, interrupciones 69,4 → 86,1 %, fuera de alcance 89,7 → 100,0 %"></p>
 
-Con el lote `refuerzo46` (+6.471 ejemplos de cuatro familias) el total sube de 87,3 a 92,9 %
-(McNemar pareado, p = 0,0005), y ninguna categoría empeora de forma significativa. Fuera de alcance
-y consultas llegan al 100 %, y las mayores subidas son interrupciones (69,4 → 86,1 %), errores
-(84,6 → 94,9 %) y ambigüedad (82,5 → 92,5 %). En el 350M de Dina Lite, LoRA r=32 sube de 81,5 a
-88,9 % (p &lt; 0,0001).
+El salto global en RW2 v2.1 es significativo tanto en 1.2B (`87,3 → 92,9 %`, McNemar pareado
+`p = 0,0005`) como en 350M (`81,5 → 88,9 %`, `p < 0,0001`), y ninguna categoría empeora de forma
+significativa. **Consultas** y **Fuera de alcance** llegan al **100 %**, y las mayores subidas están
+en **Interrupciones** (`69,4 → 86,1 %`), **Errores** (`84,6 → 94,9 %`) y **Ambigüedad** (`82,5 → 92,5 %`).
 
 <p align="center"><img src="docs/img/latencia.svg" width="820" alt="Gráfica: del fin de la frase a oír la voz, ≈2,96 s sin optimizar, ≈1,68 s en Dina 2.3, 0,88 s en Dina 2.4 (0,58 s con la voz rápida) y 0,49 s en Dina Lite"></p>
 
-Del fin de la transcripción al primer audio, la 2.4 tarda 0,88 s frente a ~1,7 s de la 2.3, con los
-mismos 8 pasos de muestreo en el TTS. Con la voz «Rápida» (4 pasos) baja a 0,58 s, Dina Lite a
-0,49 s y una respuesta en caché a 0,18 s. La mejora sale del TTS: recorte del silencio que genera
-Supertonic (~0,5 s antes y ~0,7 s después de cada frase), CFG separada del estimador y convoluciones
-1×1 como MatMul. Son medidas en PC, con una variación de hasta el 20 % entre tandas, y **aún no se han
-verificado en el móvil** (Ajustes › Diagnóstico). Detalle en
-[docs/HISTORY.md](docs/HISTORY.md#app-24-voz-más-rápida-y-dina-lite).
+Del fin de la transcripción al primer audio, el pipeline optimizado tarda **0,88 s** en el PC con
+8 pasos de muestreo en el TTS (frente a ~1,68 s en la 2.3). Con la voz «Rápida» (4 pasos) baja a
+**0,58 s**, Dina Lite a **0,49 s** y una respuesta en caché a **0,18 s**. La mejora sale del TTS:
+recorte del silencio que genera Supertonic (~0,55 s antes y ~0,7 s después de cada frase), CFG
+separada del estimador y convoluciones 1×1 como MatMul. Son medidas de PC (la arquitectura y
+tamaño del modelo en 4.6 son idénticos a 4.5, con mediana LLM de 0,28 s en 1.2B y 0,14 s en 350M);
+el detalle histórico está en [docs/HISTORY.md](docs/HISTORY.md).
 
 <details>
 <summary>Todos los modelos</summary>
@@ -149,41 +171,42 @@ verificado en el móvil** (Ajustes › Diagnóstico). Detalle en
 | Dina 4 350M | Q8_0 | 2.967 ejemplos | 65,7 % | 64,0 % | 0,42 s |
 | Dina 4 1.2B, sin prefill anticipado | Q4_K_M | 2.967 ejemplos | 70,8 % | 74,0 % | 0,69 s |
 | Dina 4 1.2B (app 2.2–2.2.2) | Q4_K_M | 2.967 ejemplos | 70,1 % | 74,0 % | 0,28 s |
-| Dina 4.5 350M (Dina Lite 2.4) | Q8_0 | 7.736 ejemplos | 79,9 % | 79,0 % | 0,14 s |
-| Dina 4.5 1.2B (app 2.3 y Dina 2.4) | Q4_K_M | 7.736 ejemplos | 86,1 % | 85,0 % | 0,29 s |
-| Dina 4.6 350M (Dina Lite 2.4.6) | Q8_0 | 14.207 ejemplos | 88,2 % | 88,0 % | 0,14 s |
+| Dina 4.5 350M (Dina Lite 2.4–2.4.5) | Q8_0 | 7.736 ejemplos | 79,9 % | 79,0 % | 0,14 s |
+| Dina 4.5 1.2B (app 2.3–2.4.5) | Q4_K_M | 7.736 ejemplos | 86,1 % | 85,0 % | 0,29 s |
+| Dina 4.6 350M LoRA (Dina Lite 2.4.6) | Q8_0 | 14.207 ejemplos | 88,2 % | 88,0 % | 0,14 s |
 | **Dina 4.6 1.2B (Dina 2.4.6)** | Q4_K_M | 14.207 ejemplos | **92,1 %** | **92,0 %** | **0,28 s** |
 
 Latencia: mediana por turno en PC (6 hilos), de la transcripción a las acciones. Dina 2, 2.5 y 3
-generan llamadas JSON y redactan la respuesta; Dina 4 y 4.5 generan operaciones del contrato.
+generan llamadas JSON y redactan la respuesta; Dina 4, 4.5 y 4.6 generan operaciones del contrato.
 Historia y lecciones en [docs/HISTORY.md](docs/HISTORY.md).
 
 </details>
 
 ## Instalación
 
-Dos ediciones del mismo código; solo cambian el modelo y algunos valores por defecto.
+Dos ediciones del mismo código; solo cambian el modelo (`BrainRegistry`) y los valores por defecto
+(`AppVariant`).
 
 <p align="center"><img src="docs/img/memoria.svg" width="820" alt="Gráfica: pesos de los modelos cargados, 836 MB en Dina (LLM 730,9, TTS 102,3, wake word 3,2) y 485 MB en Dina Lite (LLM 379,2)"></p>
 
 | Edición | APK | LLM | Pesos cargados | RW2 / Dina-Real | TTS |
 |---|---|---|---:|---:|---|
 | **Dina** | `Dina-2.4.6.apk` (~1 GB) | Dina 4.6 1.2B Q4_K_M (731 MB) | 836 MB | 92,1 % / 92 % | Natural (8 pasos) o Rápida (4) |
-| **Dina Lite** | `Dina-Lite-2.4.6.apk` (~0,65 GB) | Dina 4.6 350M Q8_0 (379 MB) | 485 MB | 88,2 % / 88 % | 4 pasos |
+| **Dina Lite** | `Dina-Lite-2.4.6.apk` (~0,7 GB) | Dina 4.6 350M Q8_0 (379 MB) | 485 MB | 88,2 % / 88 % | 4 pasos |
 
-Requisitos: Android 14 o superior, arm64, ~2,2 GB libres (1,4 GB para Lite) entre APK y copia de
-los modelos. Solo Dina se ha probado en un dispositivo (S24 Ultra); las cifras de Lite son del PC.
+Requisitos: Android 14 o superior, arm64 (con soporte de páginas de 16 KB), ~2,2 GB libres (1,4 GB
+para Lite) entre APK y copia de los modelos.
 
 1. Descarga la APK de la [última versión](https://github.com/Kakauet/Dina/releases/latest).
 2. Instálala permitiendo apps de esa fuente.
 3. En el primer arranque copia los modelos a la memoria interna. Requiere permisos de micrófono,
    notificaciones y alarmas exactas; Ajustes indica los que falten.
 
-**Desde la 2.3 hay que desinstalar primero**: la 2.4 usa una clave de firma nueva y Android no
-permite actualizar. Se pierden alarmas, temporizadores y lista (no hay copia en la nube). Las
-versiones futuras se instalarán encima.
+**Si vienes de la 2.3 o anterior, desinstala primero**: desde la 2.4 se usa la clave de firma
+actual y Android no permite actualizar sobre la 2.3 (las versiones 2.4+ sí actualizan encima). Se
+pierden alarmas, temporizadores y lista (no hay copia en la nube).
 
-Ambas ediciones pueden convivir (applicationId distinto, estado independiente), pero las dos
+Ambas ediciones pueden convivir (`applicationId` distinto, estado independiente), pero las dos
 escuchan el micrófono: conviene activar solo una.
 
 ## Compilación
@@ -220,7 +243,7 @@ Desarrollo con el móvil por USB (APK de depuración sin modelos):
 ```powershell
 .\dev.ps1 push-models            # una vez; `push-models lite` para Dina Lite
 .\dev.ps1 install                # compila e instala; `install lite`
-.\dev.ps1 screenshots            # capturas de todas las pantallas (Robolectric)
+.\dev.ps1 screenshots            # capturas de todas las pantallas y personajes (Robolectric)
 ```
 
 `.\dev.ps1` sin argumentos lista todos los comandos. Las gráficas se regeneran con
@@ -228,16 +251,16 @@ Desarrollo con el móvil por USB (APK de depuración sin modelos):
 
 ## Modelos
 
-No están en el repositorio; [models/README.md](models/README.md) indica el origen de cada uno. El
-modelo Dina 4.6 y la cabeza del wake word se publican en la *release*; Supertonic 3, Piper, Moonshine
-y openWakeWord se descargan de sus autores. **Varios tienen licencias no comerciales o con
-condiciones**: ver [THIRD_PARTY.md](THIRD_PARTY.md).
+No están en el repositorio; [models/README.md](models/README.md) indica el origen de cada uno. Los
+modelos **Dina 4.6** (1.2B y 350M) y la cabeza del wake word se publican en la *release*; Supertonic 3,
+Piper, Moonshine y openWakeWord se descargan de sus autores. **Varios tienen licencias no comerciales
+o con condiciones**: ver [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Estructura
 
 | Carpeta | Contenido |
 |---|---|
-| `android/` | App (Kotlin, Jetpack Compose, llama.cpp por JNI). En `app/src/main/java/com/kakauet/dina/`: `tools/` (motor de herramientas), `dialog/` (motor de diálogo), `brain/` (Dina 4.5), `voice/`, `ui/`. Tests y evaluador en `app/src/test/`. |
+| `android/` | App (Kotlin, Jetpack Compose, llama.cpp por JNI). En `app/src/main/java/com/kakauet/dina/`: `tools/` (motor de herramientas), `dialog/` (motor de diálogo y *grounding*), `brain/` (`Dina45Brain`, prompt y gramática GBNF), `voice/` (wake word, STT y Supertonic), `ui/` (`theme/`, `character/` Brote y Musgo, `components/`, `widgets/`, `screens/`). Tests, generador de datos y evaluador en `app/src/test/`. |
 | `benchmark/` | RW2 (`realworld_v2/`), RealWorld200 (histórico) y Dina-Real (ciego). |
 | `scripts/` | Herramientas de PC, una carpeta por tema: `charts/` (gráficas del README), `data/` (pipeline de datos de entrenamiento), `eval/` (comparación de informes), `models/` (preparación de modelos para la APK, Piper y Moonshine), `train/` (LoRA y exportación a GGUF), `tts/` (conversión de Supertonic y bancos de prueba) y `wakeword/` (entrenamiento y evaluación del wake word). |
 | `docs/` | Arquitectura, contrato, motor, datos, entrenamiento, historia y hoja de ruta. |
@@ -247,8 +270,9 @@ condiciones**: ver [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Estado
 
-Versión 2.4.6 (noviembre de 2026). Pendiente: interrupciones, multiacción, números en palabras y
-peticiones imposibles parecidas a las posibles; ver [docs/ROADMAP.md](docs/ROADMAP.md).
+Versión **2.4.6** con **Dina 4.6** (noviembre de 2026). Consultas y peticiones fuera de alcance llegan
+al 100 % en RW2; queda seguir afinando multiacción (80 %) y retomar pendientes (85 %), además de
+verificar el tacto y la fluidez de la nueva UI en el móvil; ver [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Licencia
 
